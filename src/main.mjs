@@ -1,7 +1,8 @@
 import { join } from "node:path";
-import { app, dialog, ipcMain, shell } from "electron";
+import { app, dialog, ipcMain, powerMonitor, shell } from "electron";
 import { loadConfig, saveConfig } from "./config.mjs";
 import { isLocalAppPage, normalizeServerUrl } from "./url-policy.mjs";
+import { TUNNEL_URL, createTunnel, needsSetup, normalizeSshHost } from "./tunnel.mjs";
 import { createWindowManager } from "./window.mjs";
 import { rebuildMenu } from "./menu.mjs";
 import { createTray } from "./tray.mjs";
@@ -47,6 +48,11 @@ function applyLoginSetting(config) {
 function settingsPatch(patch) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new Error("无效的设置。");
   const result = {};
+  if (Object.hasOwn(patch, "connection")) {
+    if (!["ssh", "address"].includes(patch.connection)) throw new Error("无效的连接方式。");
+    result.connection = patch.connection;
+  }
+  if (Object.hasOwn(patch, "sshHost")) result.sshHost = normalizeSshHost(patch.sshHost);
   if (Object.hasOwn(patch, "serverUrl")) result.serverUrl = normalizeServerUrl(patch.serverUrl);
   for (const key of ["closeToTray", "autoCheckUpdates", "openAtLogin"]) {
     if (!Object.hasOwn(patch, key)) continue;
@@ -56,12 +62,22 @@ function settingsPatch(patch) {
   return result;
 }
 
+const SSH_PATIENCE = 20_000;
+
+async function reachable(url) {
+  try {
+    return (await fetch(new URL("/login", url), { signal: AbortSignal.timeout(10_000) })).ok;
+  } catch {
+    return false;
+  }
+}
+
 function start() {
   app.commandLine.appendSwitch("disable-renderer-backgrounding");
   app.commandLine.appendSwitch("disable-background-timer-throttling");
 
   let isQuitting = false;
-  let updater, windows, tray;
+  let updater, windows, tray, tunnel = null;
   const setQuitting = () => { isQuitting = true; };
   const showMain = () => {
     if (!isQuitting) windows?.showMainWindow();
@@ -75,16 +91,72 @@ function start() {
     setQuitting();
     updater?.stopAutoCheck();
   });
-  app.on("will-quit", () => tray?.destroy());
+  app.on("will-quit", () => {
+    tray?.destroy();
+    tunnel?.stop();
+  });
 
   app.whenReady().then(async () => {
     const filePath = join(app.getPath("userData"), "config.json");
     let config = loadConfig(filePath);
-    const getConfig = () => config;
+    // Everything that opens or checks the page uses this address; in SSH mode it is the local end of the connection.
+    const getConfig = () => config.connection === "ssh" && !viaAddress ? { ...config, serverUrl: TUNNEL_URL } : config;
+    // SSH that never worked since the app started must not keep the user out: the page then opens through the address, and a message says why.
+    let viaAddress = false, patience = null;
+    const giveUpSsh = async current => {
+      clearTimeout(patience);
+      patience = null;
+      const { error } = current.getState();
+      const works = await reachable(config.serverUrl);
+      if (tunnel !== current || current.getState().status === "ready" || isQuitting) return;
+      if (!works) { // probably no network at all, so SSH goes on trying
+        patience = setTimeout(giveUpSsh, SSH_PATIENCE, current);
+        return;
+      }
+      viaAddress = true;
+      tunnel = null;
+      void current.stop();
+      windows.reloadMain();
+      const settings = {
+        type: "warning", message: "SSH 直连没有成功，已改用网址打开",
+        detail: `ssh ${config.sshHost}\n${error || "20 秒内没有连上"}\n\n网址要经过 Cloudflare，会比 SSH 直连慢。下次启动时会再试 SSH。`,
+        buttons: ["知道了", "连接设置", "以后都用网址"], defaultId: 0, cancelId: 0,
+      };
+      const parent = windows.getMainWindow();
+      const { response } = await (parent ? dialog.showMessageBox(parent, settings) : dialog.showMessageBox(settings));
+      if (response === 1) windows.openSettingsWindow();
+      if (response === 2) config = saveConfig(filePath, { ...config, connection: "address" });
+    };
+    const connect = async () => {
+      clearTimeout(patience);
+      viaAddress = false;
+      const old = tunnel;
+      tunnel = null;
+      await old?.stop();
+      if (config.connection !== "ssh" || isQuitting) return;
+      const current = createTunnel({
+        host: config.sshHost,
+        onState: ({ status, error }) => {
+          if (tunnel !== current) return;
+          if (status === "ready") {
+            clearTimeout(patience);
+            patience = null;
+          } else if (patience && needsSetup(error)) {
+            void giveUpSsh(current).catch(console.error);
+          }
+          windows?.connectionChanged();
+        },
+      });
+      tunnel = current;
+      patience = setTimeout(giveUpSsh, SSH_PATIENCE, current);
+    };
+    await connect();
+    powerMonitor.on("resume", () => tunnel?.restart());
     applyLoginSetting(config);
     windows = createWindowManager({
       getConfig,
       isQuitting: () => isQuitting,
+      getConnection: () => tunnel?.getState() ?? null,
       saveBounds(bounds) {
         try {
           config = saveConfig(filePath, { ...config, windowBounds: { ...config.windowBounds, ...bounds } });
@@ -116,10 +188,13 @@ function start() {
     handleLocal("get-settings", () => ({
       config, currentVersion: app.getVersion(), platform: process.platform, updaterState: updater.getState(),
     }));
-    handleLocal("save-settings", (patch) => {
+    handleLocal("save-settings", async (patch) => {
       const previous = config;
       config = saveConfig(filePath, { ...config, ...settingsPatch(patch) });
-      if (config.serverUrl !== previous.serverUrl) windows.reloadMain();
+      const changed = key => config[key] !== previous[key];
+      const again = changed("connection") || changed("sshHost") || (viaAddress && config.connection === "ssh");
+      if (again) await connect();
+      if (again || changed("serverUrl")) windows.reloadMain();
       if (config.openAtLogin !== previous.openAtLogin) applyLoginSetting(config);
       if (config.autoCheckUpdates !== previous.autoCheckUpdates) {
         if (config.autoCheckUpdates) updater.startAutoCheck();

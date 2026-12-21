@@ -111,7 +111,7 @@ function reportLoadError(error) {
   if (error.code !== "ERR_ABORTED") console.warn("页面加载失败：", error.message);
 }
 
-export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
+export function createWindowManager({ getConfig, saveBounds, isQuitting, getConnection = () => null }) {
   const ses = session.fromPartition(partition);
   handleDownloads(ses);
   let mainWindow = null;
@@ -159,8 +159,31 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
     wc.on("context-menu", (_event, params) => contextMenu(win, params, getConfig().serverUrl, openPreview));
   }
 
+  // In SSH mode the page can load only once the connection stands. Until then the local page shows what ssh reports.
+  function loadMain(win = mainWindow) {
+    const ssh = getConnection();
+    if (ssh && ssh.status !== "ready") return showOffline(win, { mode: "ssh", desc: ssh.error });
+    return win.loadURL(getConfig().serverUrl).catch(reportLoadError);
+  }
+
+  function showOffline(win, { mode = "", code = "", desc = "" }) {
+    const { sshHost, serverUrl } = getConfig();
+    const query = mode === "ssh" ? { mode, desc, target: sshHost } : { code, desc, target: serverUrl };
+    return win.loadFile(asset("../renderer/offline.html"), { query }).catch(reportLoadError);
+  }
+
+  let shownError = null;
+  function connectionChanged() {
+    const ssh = getConnection();
+    if (!mainWindow || !ssh || !isOfflinePage(mainWindow.webContents.getURL())) return; // an open page connects again by itself
+    if (ssh.status === "ready") shownError = null;
+    else if (ssh.error === shownError) return;
+    else shownError = ssh.error;
+    loadMain();
+  }
+
   function createMainWindow() {
-    const { windowBounds, serverUrl } = getConfig();
+    const { windowBounds } = getConfig();
     const win = new BrowserWindow({
       ...webWindowOptions(), ...restoredBounds(windowBounds), minWidth: 800, minHeight: 600,
     });
@@ -178,11 +201,9 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
     win.once("closed", () => { mainWindow = null; });
     win.webContents.on("did-fail-load", (_event, code, desc, url, isMainFrame) => {
       if (!isMainFrame || code === -3 || isOfflinePage(url) || win.isDestroyed()) return;
-      win.loadFile(asset("../renderer/offline.html"), {
-        query: { code: String(code), desc, target: getConfig().serverUrl },
-      }).catch(reportLoadError);
+      showOffline(win, { code: String(code), desc });
     });
-    win.loadURL(serverUrl).catch(reportLoadError);
+    loadMain(win);
     return win;
   }
 
@@ -192,7 +213,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
 
   function reloadMain() {
     if (!mainWindow) return showMainWindow();
-    return mainWindow.loadURL(getConfig().serverUrl).catch(reportLoadError);
+    return loadMain();
   }
 
   async function clearWebCacheAndReload() {
@@ -205,7 +226,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
     if (settingsWindow) return showAndFocus(settingsWindow);
     if (!mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized()) showMainWindow();
     const win = new BrowserWindow({
-      title: "StealFire 设置", width: 520, height: 560, resizable: false,
+      title: "StealFire 设置", width: 520, height: 640, resizable: false,
       parent: mainWindow, modal: false, backgroundColor: "#101214", autoHideMenuBar: true,
       webPreferences: { ...security, preload: asset("./preload.cjs") },
     });
@@ -218,7 +239,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
 
   return {
     getMainWindow: () => mainWindow,
-    showMainWindow, reloadMain, clearWebCacheAndReload, openSettingsWindow,
+    showMainWindow, reloadMain, connectionChanged, clearWebCacheAndReload, openSettingsWindow,
     notifyUpdaterChange() {
       settingsWindow?.webContents.send("desktop:updater-changed");
     },

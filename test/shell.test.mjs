@@ -28,7 +28,7 @@ function tempDir(t) {
 test("missing and truncated configuration use complete defaults", t => {
   const file = join(tempDir(t), "config.json");
   assert.deepEqual(loadConfig(file), {
-    serverUrl: server,
+    connection: "ssh", sshHost: "xtech-server", serverUrl: server,
     windowBounds: { width: 1360, height: 880, x: null, y: null, isMaximized: false },
     closeToTray: process.platform === "win32", autoCheckUpdates: true, openAtLogin: false,
   });
@@ -40,6 +40,7 @@ test("configuration round trip normalizes the address and preserves negative mon
   const dir = tempDir(t);
   const file = join(dir, "config.json");
   const config = {
+    connection: "address", sshHost: "me@host.example:2222",
     serverUrl: "http://localhost:3000/dev",
     windowBounds: { x: -1280, y: 4, width: 1100, height: 650, isMaximized: true },
     closeToTray: true, autoCheckUpdates: false, openAtLogin: true,
@@ -54,7 +55,7 @@ test("configuration round trip normalizes the address and preserves negative mon
 test("invalid stored fields are repaired without discarding valid preferences", t => {
   const file = join(tempDir(t), "config.json");
   writeFileSync(file, JSON.stringify({
-    serverUrl: "file:///tmp", windowBounds: { width: -10, height: 1, x: "10" },
+    sshHost: "-oProxyCommand=x", serverUrl: "file:///tmp", windowBounds: { width: -10, height: 1, x: "10" },
     openAtLogin: true, autoCheckUpdates: "false",
   }));
   assert.deepEqual(loadConfig(file), {
@@ -132,8 +133,11 @@ test("offline retry pauses, resumes and navigates once after ten active seconds"
 });
 
 // Run the real entry point without a GUI, redirecting Electron imports in this test process only.
-async function boot(t, platform, withUpdater = false) {
+async function boot(t, platform, withUpdater = false, config = { connection: "address" }) {
   const dir = tempDir(t);
+  writeFileSync(join(dir, "config.json"), JSON.stringify(config));
+  const tunnels = [];
+  const power = new EventEmitter();
   const windows = [];
   const handlers = new Map();
   const session = new EventEmitter();
@@ -176,7 +180,7 @@ async function boot(t, platform, withUpdater = false) {
   session.clearStorageData = async opts => cleared.push(opts);
   const menu = { buildFromTemplate: items => items, setApplicationMenu(items) { this.items = items; } };
   const fake = {
-    app, BrowserWindow, Menu: menu, Tray: class {}, nativeImage: {}, clipboard: {},
+    powerMonitor: power, app, BrowserWindow, Menu: menu, Tray: class {}, nativeImage: {}, clipboard: {},
     Notification: class extends EventEmitter {
       static isSupported() { return true; }
       constructor(options) { super(); this.options = options; }
@@ -199,6 +203,10 @@ async function boot(t, platform, withUpdater = false) {
         if (withUpdater) return stub("export const createUpdater = globalThis.fakeShell.createUpdater");
         throw Object.assign(new Error("not installed"), { code: "ERR_MODULE_NOT_FOUND" });
       }
+      if (specifier === "./tunnel.mjs" && context.parentURL.includes("main.mjs")) {
+        return stub(`export * from ${JSON.stringify(new URL("../src/tunnel.mjs", import.meta.url).href)};
+          export const createTunnel = globalThis.fakeShell.createTunnel`);
+      }
       const resolved = next(specifier, context);
       if (["./window.mjs", "./menu.mjs", "./tray.mjs"].includes(specifier)) {
         return { ...resolved, url: resolved.url + "?" + platform };
@@ -211,6 +219,15 @@ async function boot(t, platform, withUpdater = false) {
     delete globalThis.fakeShell;
     Object.defineProperty(process, "platform", original);
   });
+  fake.createTunnel = ({ host, onState }) => {
+    const tunnel = {
+      host, restarts: 0, state: { status: "connecting", error: "" },
+      set(state) { this.state = state; onState(state); },
+      getState() { return this.state; }, restart() { this.restarts++; }, async stop() { this.stopped = true; },
+    };
+    tunnels.push(tunnel);
+    return tunnel;
+  };
   fake.createUpdater = options => ({
     startAutoCheck() { app.started = true; },
     stopAutoCheck() { app.stopped = true; },
@@ -218,12 +235,12 @@ async function boot(t, platform, withUpdater = false) {
     installUpdate: options.setQuitting,
   });
   t.mock.method(console, "warn", () => {});
-  await import("../src/main.mjs?" + platform);
+  await import("../src/main.mjs?" + platform + (config.connection || ""));
   await new Promise(resolve => setImmediate(resolve));
   const frame = { url: settings };
   const local = { senderFrame: frame, sender: { mainFrame: frame } };
   const invoke = (channel, ...args) => handlers.get("desktop:" + channel)(local, ...args);
-  return { app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu };
+  return { app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu, tunnels, power };
 }
 
 test("Windows shell without updater: protected IPC, shared previews, offline recovery and cache reset", async t => {
@@ -285,8 +302,8 @@ test("Windows shell without updater: protected IPC, shared previews, offline rec
   assert.equal(windows[2].url, settings);
   assert.match(windows[2].options.webPreferences.preload, /preload\.cjs$/);
 
-  assert.throws(() => invoke("save-settings", { serverUrl: "file:///tmp" }));
-  invoke("save-settings", { serverUrl: "http://localhost:3000/", closeToTray: true });
+  await assert.rejects(invoke("save-settings", { serverUrl: "file:///tmp" }));
+  await invoke("save-settings", { serverUrl: "http://localhost:3000/", closeToTray: true });
   assert.equal(main.url, "http://localhost:3000");
   main.url += "/login";
   const close = new Event("close", { cancelable: true });
@@ -324,4 +341,96 @@ test("macOS close hides until update installation requests exit; Edit shortcuts 
   assert.equal(close(), false);
   app.emit("before-quit");
   assert.ok(app.stopped);
+});
+
+test("settings of older versions: the default address becomes SSH, a typed address stays", t => {
+  const file = join(tempDir(t), "config.json");
+  for (const [stored, connection] of [[server, "ssh"], ["http://localhost:3000", "address"]]) {
+    writeFileSync(file, JSON.stringify({ serverUrl: stored }));
+    const config = loadConfig(file);
+    assert.equal(config.connection, connection);
+    assert.equal(config.serverUrl, stored);
+  }
+});
+
+test("SSH mode: waits for the connection, shows what ssh reports, opens the page and never uses the public address", async t => {
+  const { invoke, windows, tunnels, power, external } = await boot(t, "linux", false, {});
+  const [main] = windows;
+  const local = "http://127.0.0.1:28888";
+  assert.equal(tunnels[0].host, "xtech-server");
+  assert.equal(main.url, offline);
+  assert.deepEqual(main.query, { mode: "ssh", desc: "", target: "xtech-server" });
+  tunnels[0].set({ status: "connecting", error: "Connection reset by peer" });
+  assert.equal(main.query.desc, "Connection reset by peer");
+  tunnels[0].set({ status: "ready", error: "" });
+  assert.equal(main.url, local);
+  main.url = local + "/#/s/abc";
+  tunnels[0].set({ status: "connecting", error: "broken" });
+  assert.equal(main.url, local + "/#/s/abc", "an open page stays");
+  main.webContents.emit("did-fail-load", {}, -102, "refused", local, true);
+  assert.equal(main.query.desc, "refused");
+  tunnels[0].set({ status: "ready", error: "" });
+  assert.equal(main.url, local);
+  power.emit("resume");
+  assert.equal(tunnels[0].restarts, 1);
+  assert.equal(main.webContents.open({ url: local + "/api/file?path=x" }).action, "allow");
+  main.webContents.open({ url: server });
+  assert.deepEqual(external, [server]);
+
+  await assert.rejects(invoke("save-settings", { sshHost: "-oProxyCommand=evil" }));
+  await invoke("save-settings", { sshHost: "me@10.0.0.1:2222" });
+  assert.ok(tunnels[0].stopped);
+  assert.equal(tunnels[1].host, "me@10.0.0.1:2222");
+  assert.equal(main.query.target, "me@10.0.0.1:2222");
+  await invoke("save-settings", { connection: "address" });
+  assert.ok(tunnels[1].stopped);
+  assert.equal(tunnels.length, 2);
+  assert.equal(main.url, server);
+});
+
+test("SSH that never works: the page opens through the address and a message says why; SSH that worked once is kept", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+  let online = false;
+  const asked = [], messages = [], answers = [1, 2];
+  t.mock.method(globalThis, "fetch", async url => { asked.push(String(url)); if (!online) throw new Error("offline"); return { ok: true }; });
+  const { invoke, windows, tunnels } = await boot(t, "freebsd", false, { connection: "ssh" }); // each platform name gives fresh modules
+  globalThis.fakeShell.dialog.showMessageBox = async (_parent, options) => { messages.push(options); return { response: answers.shift() }; };
+  const [main] = windows;
+  const local = "http://127.0.0.1:28888";
+
+  tunnels[0].set({ status: "connecting", error: "kex_exchange_identification: Connection reset by peer" });
+  await settle();
+  assert.equal(asked.length, 0, "a lost handshake is only tried again");
+  tunnels[0].set({ status: "connecting", error: "Permission denied (publickey)." });
+  await settle();
+  assert.deepEqual(asked, [server + "/login"]);
+  assert.equal(main.url, offline, "without a network SSH goes on trying");
+  assert.equal(messages.length, 0);
+
+  online = true;
+  t.mock.timers.tick(20_000);
+  await settle();
+  assert.equal(main.url, server);
+  assert.ok(tunnels[0].stopped);
+  assert.match(messages[0].detail, /Permission denied/);
+  assert.equal(windows.length, 2, "the settings are open");
+
+  await invoke("save-settings", { sshHost: "xtech-server" }); // saving again tries SSH again
+  assert.equal(tunnels.length, 2);
+  assert.equal(main.url, offline);
+  tunnels[1].set({ status: "ready", error: "" });
+  assert.equal(main.url, local);
+  tunnels[1].set({ status: "connecting", error: "Permission denied (publickey)." });
+  t.mock.timers.tick(60_000);
+  await settle();
+  assert.equal(main.url, local);
+  assert.equal(messages.length, 1);
+
+  await invoke("save-settings", { sshHost: "other-host" });
+  t.mock.timers.tick(20_000); // no answer at all
+  await settle();
+  assert.equal(main.url, server);
+  assert.match(messages[1].detail, /20 秒内没有连上/);
+  assert.equal((await invoke("get-settings")).config.connection, "address", "the user chose to stay with the address");
 });

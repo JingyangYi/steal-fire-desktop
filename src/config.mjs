@@ -1,8 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { normalizeServerUrl } from "./url-policy.mjs";
+import { normalizeSshHost } from "./tunnel.mjs";
 
+// connection: "ssh" goes straight to the server; "address" opens serverUrl.
 export const DEFAULT_CONFIG = Object.freeze({
+  connection: "ssh",
+  sshHost: "xtech-server",
   serverUrl: "https://stealfire.fdmxllex.cn",
   windowBounds: Object.freeze({ width: 1360, height: 880, x: null, y: null, isMaximized: false }),
   closeToTray: process.platform === "win32",
@@ -17,8 +21,14 @@ const integer = (value, fallback) =>
 function validate(config) {
   const defaults = DEFAULT_CONFIG;
   const bounds = config?.windowBounds ?? {};
+  const serverUrl = normalizeServerUrl(config?.serverUrl ?? defaults.serverUrl);
+  // Settings of an older version have no connection: an address that the user typed in stays in use.
+  const connection = ["ssh", "address"].includes(config?.connection) ? config.connection
+    : serverUrl === defaults.serverUrl ? defaults.connection : "address";
   return {
-    serverUrl: normalizeServerUrl(config?.serverUrl ?? defaults.serverUrl),
+    connection,
+    sshHost: normalizeSshHost(config?.sshHost ?? defaults.sshHost),
+    serverUrl,
     windowBounds: {
       width: Math.max(800, integer(bounds.width, defaults.windowBounds.width)),
       height: Math.max(600, integer(bounds.height, defaults.windowBounds.height)),
@@ -43,7 +53,9 @@ export function loadConfig(filePath) {
   try {
     return validate(config);
   } catch {
-    return validate({ ...config, serverUrl: DEFAULT_CONFIG.serverUrl });
+    // Only the part that cannot be used goes back to its default.
+    const usable = (key, check) => { try { return check(config?.[key]); } catch { return DEFAULT_CONFIG[key]; } };
+    return validate({ ...config, serverUrl: usable("serverUrl", normalizeServerUrl), sshHost: usable("sshHost", normalizeSshHost) });
   }
 }
 

@@ -13,8 +13,8 @@
     section { background: #181b1f; border: 1px solid #30363d; border-radius: 12px;
       margin-bottom: 12px; padding: 14px 16px }
     button, input { font: inherit; border: 1px solid #30363d; border-radius: 8px; color: inherit }
-    input[type=url] { display: block; width: 100%; margin: 7px 0 4px; padding: 8px 10px; background: #101214 }
-    input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: pointer }
+    input[type=url], input[type=text] { display: block; width: 100%; margin: 7px 0 4px; padding: 8px 10px; background: #101214 }
+    input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; cursor: pointer }
     button { padding: 7px 12px; background: transparent; cursor: pointer; white-space: nowrap }
     button:enabled:hover { border-color: #e8b96e; filter: brightness(1.1) }
     :focus-visible { outline: 2px solid #e8b96e; outline-offset: 2px }
@@ -35,8 +35,13 @@
   <h1>桌面设置</h1>
   <form id="form">
     <section>
-      <label for="serverUrl">服务器地址</label>
-      <input type="url" id="serverUrl" required autocomplete="off" spellcheck="false" placeholder="https://stealfire.fdmxllex.cn">
+      <label class="row"><span>SSH 直连 <small>推荐，不经过 Cloudflare</small></span><input type="radio" name="connection" value="ssh"></label>
+      <input type="text" id="sshHost" aria-label="SSH 主机" autocomplete="off" spellcheck="false" placeholder="xtech-server">
+      <small>填 ~/.ssh/config 里的主机名，或 user@host:端口。需要已经能免密码登录。</small>
+    </section>
+    <section>
+      <label class="row"><span>网址</span><input type="radio" name="connection" value="address"></label>
+      <input type="url" id="serverUrl" aria-label="服务器网址" required autocomplete="off" spellcheck="false" placeholder="https://stealfire.fdmxllex.cn">
       <nav>
         <button type="button" id="online">线上地址</button>
         <button type="button" id="local">本地开发地址</button>
@@ -109,8 +114,12 @@
       }
     };
 
-    byId("online").onclick = () => { address.value = "https://stealfire.fdmxllex.cn"; };
+    const useAddress = () => { document.querySelector("[name=connection][value=address]").checked = true; };
+    address.oninput = useAddress;
+    byId("sshHost").oninput = () => { document.querySelector("[name=connection][value=ssh]").checked = true; };
+    byId("online").onclick = () => { useAddress(); address.value = "https://stealfire.fdmxllex.cn"; };
     byId("local").onclick = () => {
+      useAddress();
       address.value = "http://127.0.0.1:18990";
       address.focus();
       address.select();
@@ -119,10 +128,11 @@
       event.preventDefault();
       save.disabled = true;
       try {
-        const patch = { serverUrl: address.value };
+        const patch = { serverUrl: address.value, sshHost: byId("sshHost").value, connection: document.querySelector("[name=connection]:checked").value };
         for (const key of flags) patch[key] = byId(key).checked;
         const config = await desktop.saveSettings(patch);
         address.value = config.serverUrl;
+        byId("sshHost").value = config.sshHost;
         feedback("设置已保存并应用。");
       } catch (error) {
         feedback("保存失败：" + error.message.replace(/^.*Error:\s*/, ""), true);
@@ -133,6 +143,8 @@
 
     desktop.getSettings().then(({ config, platform, currentVersion, updaterState }) => {
       address.value = config.serverUrl;
+      byId("sshHost").value = config.sshHost;
+      document.querySelector(`[name=connection][value=${config.connection}]`).checked = true;
       for (const key of flags) byId(key).checked = config[key];
       byId("trayRow").hidden = platform !== "win32";
       byId("macHint").hidden = platform !== "darwin";

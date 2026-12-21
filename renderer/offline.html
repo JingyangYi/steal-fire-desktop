@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file: 'self'; base-uri 'none'; form-action 'none'">
   <title>连接中断 · StealFire</title>
   <style>
     * { box-sizing: border-box }
@@ -24,24 +24,23 @@
     :focus-visible { outline: 2px solid #e8b96e; outline-offset: 3px }
     #retry { background: #e8b96e; color: #241a0c; border-color: transparent }
     footer { font-size: 13px; margin-top: 18px }
+    code { white-space: pre-wrap }
+    [hidden] { display: none }
     #pause { color: #e8b96e; border: 0; padding: 3px }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <svg width="24" height="26" viewBox="0 0 24 26" fill="currentColor" aria-hidden="true">
-        <path d="M10 1c2 8-8 10-8 16a10 10 0 0 0 20 0c0-5-4-10-6-11 1 4-1 6-2 6C16 7 13 3 10 1Z"/>
-        <path d="M12 14c0 4-4 5-4 8a4 4 0 0 0 8 0c0-3-2-6-4-8Z" fill="#181b1f"/>
-      </svg>
+      <img src="../build/icon.png" width="28" height="28" alt="">
       StealFire
     </header>
-    <h1>暂时无法连接到 StealFire 服务</h1>
-    <p>请检查本机网络。如果网络正常，可能是 Cloudflare Tunnel 连接不稳定，或服务器正在重启。</p>
+    <h1 id="heading">暂时无法打开 StealFire</h1>
+    <p id="hint">请检查本机网络。如果网络正常，可能是服务器正在重启。</p>
     <section><div id="target"></div><code id="reason"></code></section>
     <nav>
       <button id="retry">立即重试</button>
-      <button id="settings">切换服务器地址</button>
+      <button id="settings">连接设置</button>
     </nav>
     <footer><span id="countdown"></span><button id="pause">暂停</button></footer>
   </main>
@@ -53,6 +52,16 @@
     byId("reason").textContent = "错误码 " + params.get("code") + " · " + params.get("desc");
     byId("settings").onclick = () => { location.href = "app-action://settings"; };
 
+    const ssh = params.get("mode") === "ssh";
+    if (ssh) { // the app itself connects again and then opens the page
+      const problem = params.get("desc");
+      byId("heading").textContent = problem ? "SSH 还没有连上，正在重试" : "正在通过 SSH 连接服务器";
+      byId("hint").textContent = problem ? "请在终端运行下面的命令，确认它不需要输入密码就能登录。" : "连接建立后会自动打开。";
+      byId("target").textContent = "ssh " + target;
+      byId("reason").textContent = problem;
+      byId("retry").hidden = true;
+      byId("pause").hidden = true;
+    }
     let remaining = 10;
     let paused = false;
     function render() {
@@ -68,8 +77,8 @@
       paused = !paused;
       render();
     };
-    render();
-    const timer = setInterval(() => {
+    if (!ssh) render();
+    const timer = ssh ? null : setInterval(() => {
       if (paused) return;
       if (--remaining === 0) retry();
       else render();
