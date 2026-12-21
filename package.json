@@ -1,0 +1,27 @@
+{
+  "name": "steal-fire-desktop",
+  "productName": "Steal Fire",
+  "version": "0.1.0",
+  "description": "Cross-platform desktop wrapper for Steal Fire (macOS & Windows)",
+  "private": true,
+  "type": "module",
+  "main": "src/main.mjs",
+  "author": "Jingyang Yi",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "test:shell": "node --test test/shell.test.mjs",
+    "test:updater": "node --test test/updater.test.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "dist:mac": "electron-builder --mac --config electron-builder.yml",
+    "dist:win": "electron-builder --win --config electron-builder.yml"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
