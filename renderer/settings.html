@@ -99,8 +99,10 @@
     update.onclick = async () => {
       update.disabled = true;
       try {
-        if (downloaded) await desktop.installUpdate();
-        else showUpdate(await desktop.checkUpdates());
+        if (downloaded) {
+          await desktop.installUpdate();
+          showUpdate(await desktop.getUpdaterState());
+        } else showUpdate(await desktop.checkUpdates());
       } catch {
         feedback("更新失败，请稍后重试。", true);
         update.disabled = false;
@@ -109,7 +111,7 @@
 
     byId("online").onclick = () => { address.value = "https://stealfire.fdmxllex.cn"; };
     byId("local").onclick = () => {
-      address.value = "http://localhost:3000";
+      address.value = "http://127.0.0.1:18990";
       address.focus();
       address.select();
     };
