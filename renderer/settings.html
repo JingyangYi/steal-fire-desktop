@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Steal Fire 设置</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; padding: 22px 26px; background: #101214; color: #edf1f5;
+      font: 14px/1.5 system-ui, sans-serif; color-scheme: dark; accent-color: #e8b96e }
+    h1 { font-size: 21px; margin: 0 0 16px }
+    section { background: #181b1f; border: 1px solid #30363d; border-radius: 12px;
+      margin-bottom: 12px; padding: 14px 16px }
+    button, input { font: inherit; border: 1px solid #30363d; border-radius: 8px; color: inherit }
+    input[type=url] { display: block; width: 100%; margin: 7px 0 4px; padding: 8px 10px; background: #101214 }
+    input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: pointer }
+    button { padding: 7px 12px; background: transparent; cursor: pointer; white-space: nowrap }
+    button:enabled:hover { border-color: #e8b96e; filter: brightness(1.1) }
+    :focus-visible { outline: 2px solid #e8b96e; outline-offset: 2px }
+    button:disabled { opacity: .6; cursor: default }
+    nav button { border: 0; padding: 3px 12px 3px 0; color: #e8b96e; font-size: 13px }
+    .row, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+    label.row { min-height: 34px; cursor: pointer }
+    small, #status, #feedback { color: #98a1ad; font-size: 13px; overflow-wrap: anywhere }
+    #status { margin-top: 3px }
+    #feedback { color: #e8b96e }
+    #feedback.error { color: #ffaca5 }
+    #save { background: #e8b96e; color: #241a0c; font-weight: 650; padding: 9px 18px }
+    footer { margin-top: 16px }
+    [hidden] { display: none }
+  </style>
+</head>
+<body>
+  <h1>桌面设置</h1>
+  <form id="form">
+    <section>
+      <label for="serverUrl">服务器地址</label>
+      <input type="url" id="serverUrl" required autocomplete="off" spellcheck="false" placeholder="https://stealfire.fdmxllex.cn">
+      <nav>
+        <button type="button" id="online">线上地址</button>
+        <button type="button" id="local">本地开发地址</button>
+      </nav>
+    </section>
+    <section>
+      <label class="row" id="trayRow" hidden>关闭主窗口时最小化到托盘<input type="checkbox" id="closeToTray"></label>
+      <small id="macHint" hidden>关闭主窗口后，Steal Fire 会继续在后台运行。</small>
+      <label class="row">启动后自动检查更新<input type="checkbox" id="autoCheckUpdates"></label>
+      <label class="row"><span>开机自启 <small>仅打包版生效</small></span><input type="checkbox" id="openAtLogin"></label>
+    </section>
+    <section class="row">
+      <div><strong id="version">Steal Fire</strong><div id="status" role="status">正在读取版本…</div></div>
+      <button type="button" id="update" disabled>检查更新</button>
+    </section>
+    <footer>
+      <span id="feedback" role="status"></span>
+      <button id="save" disabled>保存并应用</button>
+    </footer>
+  </form>
+  <script>
+    const desktop = window.sfDesktop;
+    const byId = id => document.getElementById(id);
+    const address = byId("serverUrl");
+    const update = byId("update");
+    const save = byId("save");
+    const flags = ["closeToTray", "autoCheckUpdates", "openAtLogin"];
+    let downloaded = false;
+
+    function feedback(message, error = false) {
+      byId("feedback").textContent = message;
+      byId("feedback").classList.toggle("error", error);
+    }
+
+    function showUpdate(state) {
+      const version = state.availableVersion ? " v" + state.availableVersion : "";
+      const labels = {
+        idle: "可手动检查更新",
+        checking: "正在检查更新…",
+        available: "发现新版本" + version,
+        downloading: "正在下载" + version + " · " + Math.round(state.progressPercent) + "%",
+        downloaded: "新版本" + version + " 已就绪",
+        "not-available": "已是最新版本",
+        error: state.error || "更新失败，请稍后重试",
+      };
+      const disabled = state.mode === "disabled";
+      downloaded = state.status === "downloaded";
+      byId("status").textContent = disabled ? "当前版本未启用更新" : labels[state.status];
+      update.textContent = downloaded ? "重启并安装更新" : "检查更新";
+      update.disabled = disabled || ["checking", "downloading"].includes(state.status);
+    }
+
+    window.addEventListener("sf-updater-changed", async () => {
+      try {
+        showUpdate(await desktop.getUpdaterState());
+      } catch {
+        feedback("无法读取更新状态。", true);
+      }
+    });
+    update.onclick = async () => {
+      update.disabled = true;
+      try {
+        if (downloaded) await desktop.installUpdate();
+        else showUpdate(await desktop.checkUpdates());
+      } catch {
+        feedback("更新失败，请稍后重试。", true);
+        update.disabled = false;
+      }
+    };
+
+    byId("online").onclick = () => { address.value = "https://stealfire.fdmxllex.cn"; };
+    byId("local").onclick = () => {
+      address.value = "http://localhost:3000";
+      address.focus();
+      address.select();
+    };
+    byId("form").onsubmit = async event => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        const patch = { serverUrl: address.value };
+        for (const key of flags) patch[key] = byId(key).checked;
+        const config = await desktop.saveSettings(patch);
+        address.value = config.serverUrl;
+        feedback("设置已保存并应用。");
+      } catch (error) {
+        feedback("保存失败：" + error.message.replace(/^.*Error:\s*/, ""), true);
+      } finally {
+        save.disabled = false;
+      }
+    };
+
+    desktop.getSettings().then(({ config, platform, currentVersion, updaterState }) => {
+      address.value = config.serverUrl;
+      for (const key of flags) byId(key).checked = config[key];
+      byId("trayRow").hidden = platform !== "win32";
+      byId("macHint").hidden = platform !== "darwin";
+      byId("version").textContent = "Steal Fire v" + currentVersion;
+      showUpdate(updaterState);
+      save.disabled = false;
+    }).catch(() => feedback("无法读取设置，请重新打开设置窗口。", true));
+  </script>
+</body>
+</html>

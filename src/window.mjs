@@ -1,0 +1,226 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  BrowserWindow, Menu, Notification, clipboard, screen, session, shell,
+} from "electron";
+import { classifyNavigation, decideWindowOpen, isOfflinePage } from "./url-policy.mjs";
+
+const asset = (path) => fileURLToPath(new URL(path, import.meta.url));
+const iconPath = asset("../build/icon.png");
+const partition = "persist:steal-fire";
+const security = {
+  contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
+};
+
+function webWindowOptions() {
+  return {
+    title: "Steal Fire",
+    backgroundColor: "#101214",
+    ...(existsSync(iconPath) && { icon: iconPath }),
+    webPreferences: { ...security, partition },
+  };
+}
+
+function previewOptions() {
+  return { ...webWindowOptions(), width: 1120, height: 780, autoHideMenuBar: true };
+}
+
+const downloadSessions = new WeakSet();
+function handleDownloads(ses) {
+  if (downloadSessions.has(ses)) return;
+  downloadSessions.add(ses);
+  ses.on("will-download", (_event, item) => {
+    // Leave the native save dialog in charge of naming and overwrite prompts.
+    item.once("done", (_event, state) => {
+      if (state !== "completed" || !Notification.isSupported()) return;
+      const path = item.getSavePath();
+      const notice = new Notification({ title: "Steal Fire", body: "下载完成：" + item.getFilename() });
+      notice.once("click", () => shell.showItemInFolder(path));
+      notice.show();
+    });
+  });
+}
+
+function showAndFocus(win) {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function restoredBounds({ width, height, x, y }) {
+  // Keep enough of the title bar on screen for the user to drag the window.
+  const visible = x !== null && y !== null && screen.getAllDisplays().some(({ workArea: area }) =>
+    y >= area.y && y + 32 <= area.y + area.height &&
+    Math.min(x + width, area.x + area.width) - Math.max(x, area.x) >= 100);
+  return visible ? { width, height, x, y } : { width, height };
+}
+
+function rememberBounds(win, saveBounds) {
+  let timer;
+  function persist() {
+    clearTimeout(timer);
+    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    const isMaximized = win.isMaximized();
+    saveBounds(isMaximized ? { isMaximized } : { ...win.getBounds(), isMaximized });
+  }
+  for (const name of ["move", "resize", "maximize", "unmaximize"]) {
+    win.on(name, () => {
+      clearTimeout(timer);
+      timer = setTimeout(persist, 500);
+    });
+  }
+  win.on("close", persist);
+  win.on("closed", () => clearTimeout(timer));
+}
+
+function openExternal(url) {
+  shell.openExternal(url).catch(console.error);
+}
+
+function contextMenu(win, params, serverUrl, preview) {
+  const { isEditable, selectionText, linkURL, mediaType, srcURL, x, y } = params;
+  const wc = win.webContents;
+  const items = [];
+  if (isEditable) {
+    items.push(...["undo", "redo", "cut", "copy", "paste", "selectAll"].map(role => ({ role })));
+  } else if (selectionText) {
+    items.push({ role: "copy" });
+  }
+  if (linkURL) {
+    const action = decideWindowOpen(linkURL, serverUrl);
+    if (action === "external") {
+      items.push({ label: "在默认浏览器中打开", click: () => openExternal(linkURL) });
+    } else if (action === "child-window") {
+      items.push({ label: "在新窗口中打开", click: () => preview(linkURL) });
+    }
+    items.push({ label: "复制链接地址", click: () => clipboard.writeText(linkURL) });
+  }
+  if (mediaType === "image" && srcURL) {
+    items.push(
+      { label: "复制图片", click: () => wc.copyImageAt(x, y) },
+      { label: "图片另存为…", click: () => wc.downloadURL(srcURL) },
+    );
+  }
+  if (items.length) items.push({ type: "separator" });
+  items.push({ label: "检查元素", click: () => wc.inspectElement(x, y) });
+  Menu.buildFromTemplate(items).popup({ window: win });
+}
+
+function reportLoadError(error) {
+  // did-fail-load handles network errors; cancellations include normal downloads.
+  if (error.code !== "ERR_ABORTED") console.warn("页面加载失败：", error.message);
+}
+
+export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
+  const ses = session.fromPartition(partition);
+  handleDownloads(ses);
+  let mainWindow = null;
+  let settingsWindow = null;
+  const previews = new Set();
+
+  function attachPreview(child) {
+    previews.add(child);
+    child.once("closed", () => previews.delete(child));
+    bindWebContents(child);
+  }
+
+  function openPreview(url) {
+    if (decideWindowOpen(url, getConfig().serverUrl) !== "child-window") return;
+    const child = new BrowserWindow(previewOptions());
+    attachPreview(child);
+    child.loadURL(url).catch(reportLoadError);
+  }
+
+  function bindWebContents(win) {
+    const wc = win.webContents;
+    wc.setWindowOpenHandler(({ url }) => {
+      const action = decideWindowOpen(url, getConfig().serverUrl);
+      if (action === "child-window") {
+        return { action: "allow", overrideBrowserWindowOptions: previewOptions() };
+      }
+      if (action === "external") openExternal(url);
+      return { action: "deny" };
+    });
+    wc.on("did-create-window", attachPreview);
+    function guardNavigation(event, legacyUrl) {
+      if (event.isMainFrame === false) return;
+      const url = event.url ?? legacyUrl;
+      if (win === mainWindow && isOfflinePage(url)) return;
+      const action = classifyNavigation(url, getConfig().serverUrl);
+      if (action === "same-origin") return;
+      event.preventDefault();
+      if (action === "external") openExternal(url);
+      if (url === "app-action://settings" && win === mainWindow && isOfflinePage(wc.getURL())) {
+        openSettingsWindow();
+      }
+    }
+    wc.on("will-navigate", guardNavigation);
+    wc.on("will-redirect", guardNavigation);
+    wc.on("context-menu", (_event, params) => contextMenu(win, params, getConfig().serverUrl, openPreview));
+  }
+
+  function createMainWindow() {
+    const { windowBounds, serverUrl } = getConfig();
+    const win = new BrowserWindow({
+      ...webWindowOptions(), ...restoredBounds(windowBounds), minWidth: 800, minHeight: 600,
+    });
+    mainWindow = win;
+    bindWebContents(win);
+    rememberBounds(win, saveBounds);
+    if (windowBounds.isMaximized) win.maximize();
+    win.on("close", (event) => {
+      if (isQuitting()) return;
+      if (process.platform === "darwin" || (process.platform === "win32" && getConfig().closeToTray)) {
+        event.preventDefault();
+        win.hide();
+      }
+    });
+    win.once("closed", () => { mainWindow = null; });
+    win.webContents.on("did-fail-load", (_event, code, desc, url, isMainFrame) => {
+      if (!isMainFrame || code === -3 || isOfflinePage(url) || win.isDestroyed()) return;
+      win.loadFile(asset("../renderer/offline.html"), {
+        query: { code: String(code), desc, target: getConfig().serverUrl },
+      }).catch(reportLoadError);
+    });
+    win.loadURL(serverUrl).catch(reportLoadError);
+    return win;
+  }
+
+  function showMainWindow() {
+    showAndFocus(mainWindow ?? createMainWindow());
+  }
+
+  function reloadMain() {
+    if (!mainWindow) return showMainWindow();
+    return mainWindow.loadURL(getConfig().serverUrl).catch(reportLoadError);
+  }
+
+  async function clearWebCacheAndReload() {
+    await ses.clearCache();
+    await ses.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
+    await reloadMain();
+  }
+
+  function openSettingsWindow() {
+    if (settingsWindow) return showAndFocus(settingsWindow);
+    if (!mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized()) showMainWindow();
+    const win = new BrowserWindow({
+      title: "Steal Fire 设置", width: 520, height: 560, resizable: false,
+      parent: mainWindow, modal: false, backgroundColor: "#101214", autoHideMenuBar: true,
+      webPreferences: { ...security, preload: asset("./preload.cjs") },
+    });
+    settingsWindow = win;
+    win.once("closed", () => { settingsWindow = null; });
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", event => event.preventDefault());
+    win.loadFile(asset("../renderer/settings.html")).catch(reportLoadError);
+  }
+
+  return {
+    getMainWindow: () => mainWindow,
+    showMainWindow, reloadMain, clearWebCacheAndReload, openSettingsWindow,
+    notifyUpdaterChange() {
+      settingsWindow?.webContents.send("desktop:updater-changed");
+    },
+  };
+}

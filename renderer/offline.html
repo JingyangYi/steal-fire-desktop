@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>连接中断 · Steal Fire</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      background: #101214; color: #edf1f5; font: 15px/1.65 system-ui, sans-serif }
+    main { width: min(100%, 540px); padding: 36px; background: #181b1f;
+      border: 1px solid #30363d; border-radius: 20px; box-shadow: 0 16px 48px #0003 }
+    header, footer, nav { display: flex; align-items: center; gap: 12px }
+    header { font-size: 17px; font-weight: 650; color: #e8b96e }
+    h1 { font-size: 24px; margin: 26px 0 8px }
+    p, footer { color: #98a1ad; margin: 0 }
+    section { margin: 22px 0; padding: 14px 16px; border: 1px solid #30363d;
+      border-radius: 10px; background: #101214; overflow-wrap: anywhere; font-size: 13px }
+    code { color: #98a1ad }
+    button { cursor: pointer; padding: 9px 16px; font: inherit; font-weight: 550;
+      color: inherit; background: transparent; border: 1px solid #30363d; border-radius: 9px }
+    button:hover { border-color: #e8b96e; filter: brightness(1.1) }
+    :focus-visible { outline: 2px solid #e8b96e; outline-offset: 3px }
+    #retry { background: #e8b96e; color: #241a0c; border-color: transparent }
+    footer { font-size: 13px; margin-top: 18px }
+    #pause { color: #e8b96e; border: 0; padding: 3px }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="24" height="26" viewBox="0 0 24 26" fill="currentColor" aria-hidden="true">
+        <path d="M10 1c2 8-8 10-8 16a10 10 0 0 0 20 0c0-5-4-10-6-11 1 4-1 6-2 6C16 7 13 3 10 1Z"/>
+        <path d="M12 14c0 4-4 5-4 8a4 4 0 0 0 8 0c0-3-2-6-4-8Z" fill="#181b1f"/>
+      </svg>
+      Steal Fire
+    </header>
+    <h1>暂时无法连接到 Steal Fire 服务</h1>
+    <p>请检查本机网络。如果网络正常，可能是 Cloudflare Tunnel 连接不稳定，或服务器正在重启。</p>
+    <section><div id="target"></div><code id="reason"></code></section>
+    <nav>
+      <button id="retry">立即重试</button>
+      <button id="settings">切换服务器地址</button>
+    </nav>
+    <footer><span id="countdown"></span><button id="pause">暂停</button></footer>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const target = params.get("target");
+    const byId = id => document.getElementById(id);
+    byId("target").textContent = target;
+    byId("reason").textContent = "错误码 " + params.get("code") + " · " + params.get("desc");
+    byId("settings").onclick = () => { location.href = "app-action://settings"; };
+
+    let remaining = 10;
+    let paused = false;
+    function render() {
+      byId("countdown").textContent = paused ? "自动重试已暂停" : remaining + " 秒后自动重试";
+      byId("pause").textContent = paused ? "继续" : "暂停";
+    }
+    function retry() {
+      clearInterval(timer);
+      if (/^https?:\/\//i.test(target)) location.replace(target);
+    }
+    byId("retry").onclick = retry;
+    byId("pause").onclick = () => {
+      paused = !paused;
+      render();
+    };
+    render();
+    const timer = setInterval(() => {
+      if (paused) return;
+      if (--remaining === 0) retry();
+      else render();
+    }, 1000);
+  </script>
+</body>
+</html>
