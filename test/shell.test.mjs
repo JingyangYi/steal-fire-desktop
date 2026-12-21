@@ -165,7 +165,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
       windows.push(this);
     }
     async loadURL(url) { this.url = url; }
-    async loadFile(path, opts) { this.url = pathToFileURL(path).href; this.query = opts?.query; }
+    async loadFile(path, opts) { if (fake.beforeFile) await fake.beforeFile(); this.url = pathToFileURL(path).href; this.query = opts?.query; }
     show() { this.visible = true; }
     hide() { this.visible = false; }
     focus() {}
@@ -395,6 +395,19 @@ test("SSH mode: waits for the connection, shows what ssh reports, opens the page
   assert.ok(tunnels[1].stopped);
   assert.equal(tunnels.length, 2);
   assert.equal(main.url, server);
+});
+
+test("SSH that connects while the waiting page is still loading opens the site", async t => {
+  const { invoke, windows, tunnels } = await boot(t, "openbsd", false, { connection: "ssh" });
+  const [main] = windows;
+  let loaded;
+  globalThis.fakeShell.beforeFile = () => { main.url = ""; return new Promise(resolve => { loaded = resolve; }); };
+  await invoke("save-settings", { sshHost: "other-host" });
+  tunnels[1].set({ status: "ready", error: "" });
+  assert.equal(main.url, "", "the waiting page has not appeared yet");
+  loaded();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(main.url, "http://127.0.0.1:28888");
 });
 
 test("SSH that never works: the page opens through the address and a message says why; SSH that worked once is kept", async t => {

@@ -166,10 +166,12 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
     return win.loadURL(getConfig().serverUrl).catch(reportLoadError);
   }
 
-  function showOffline(win, { mode = "", code = "", desc = "" }) {
+  async function showOffline(win, { mode = "", code = "", desc = "" }) {
     const { sshHost, serverUrl } = getConfig();
     const query = mode === "ssh" ? { mode, desc, target: sshHost } : { code, desc, target: serverUrl };
-    return win.loadFile(asset("../renderer/offline.html"), { query }).catch(reportLoadError);
+    await win.loadFile(asset("../renderer/offline.html"), { query }).catch(reportLoadError);
+    // SSH can connect while this page is still loading. connectionChanged() does not see the page yet at that moment, so nothing else would open the site.
+    if (mode === "ssh" && win === mainWindow && isOfflinePage(win.webContents.getURL()) && getConnection()?.status === "ready") await loadMain(win);
   }
 
   let shownError = null;
