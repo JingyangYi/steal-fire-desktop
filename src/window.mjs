@@ -14,7 +14,7 @@ const security = {
 
 function webWindowOptions() {
   return {
-    title: "Steal Fire",
+    title: "StealFire",
     backgroundColor: "#101214",
     ...(existsSync(iconPath) && { icon: iconPath }),
     webPreferences: { ...security, partition },
@@ -34,7 +34,7 @@ function handleDownloads(ses) {
     item.once("done", (_event, state) => {
       if (state !== "completed" || !Notification.isSupported()) return;
       const path = item.getSavePath();
-      const notice = new Notification({ title: "Steal Fire", body: "下载完成：" + item.getFilename() });
+      const notice = new Notification({ title: "StealFire", body: "下载完成：" + item.getFilename() });
       notice.once("click", () => shell.showItemInFolder(path));
       notice.show();
     });
@@ -205,7 +205,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting }) {
     if (settingsWindow) return showAndFocus(settingsWindow);
     if (!mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized()) showMainWindow();
     const win = new BrowserWindow({
-      title: "Steal Fire 设置", width: 520, height: 560, resizable: false,
+      title: "StealFire 设置", width: 520, height: 560, resizable: false,
       parent: mainWindow, modal: false, backgroundColor: "#101214", autoHideMenuBar: true,
       webPreferences: { ...security, preload: asset("./preload.cjs") },
     });

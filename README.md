@@ -1,6 +1,6 @@
-# Steal Fire Desktop
+# StealFire Desktop
 
-**Steal Fire Desktop** 是 `Steal Fire` 网页端（线上地址：`https://stealfire.fdmxllex.cn`）的 macOS 与 Windows 轻量桌面套壳应用，基于 Electron 构建。
+**StealFire Desktop** 是 `StealFire` 网页端（线上地址：`https://stealfire.fdmxllex.cn`）的 macOS 与 Windows 轻量桌面套壳应用，基于 Electron 构建。
 
 ## 为什么做这个桌面端
 
@@ -52,5 +52,5 @@ git push origin v0.1.0-beta.1
 在未配置 Apple Developer 签名证书前，macOS 首次打开从 GitHub Release 下载的应用时，系统可能会提示“无法验证开发者”。在终端执行一次以下命令清除隔离标记即可正常启动：
 
 ```bash
-xattr -cr "/Applications/Steal Fire.app"
+xattr -cr "/Applications/StealFire.app"
 ```

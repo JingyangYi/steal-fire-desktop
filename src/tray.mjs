@@ -15,7 +15,7 @@ export function createTray(actions) {
     if (image.isEmpty()) throw new Error("无法读取托盘图标");
     if (mac) image.setTemplateImage(true);
     tray = new Tray(image);
-    tray.setToolTip("Steal Fire");
+    tray.setToolTip("StealFire");
     if (process.platform === "win32") {
       // Windows may emit a click followed by a double-click for one gesture.
       let lastToggle = 0;
@@ -31,11 +31,11 @@ export function createTray(actions) {
     }
     function updateMenu() {
       tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "显示 Steal Fire 主窗口", click: actions.showMainWindow },
+        { label: "显示 StealFire 主窗口", click: actions.showMainWindow },
         { label: "设置…", click: actions.openSettingsWindow },
         updateMenuItem(actions),
         { type: "separator" },
-        { label: "退出 Steal Fire", click: actions.quit },
+        { label: "退出 StealFire", click: actions.quit },
       ]));
     }
     updateMenu();

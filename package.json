@@ -1,8 +1,8 @@
 {
   "name": "steal-fire-desktop",
-  "productName": "Steal Fire",
+  "productName": "StealFire",
   "version": "0.1.0",
-  "description": "Cross-platform desktop wrapper for Steal Fire (macOS & Windows)",
+  "description": "Cross-platform desktop wrapper for StealFire (macOS & Windows)",
   "private": true,
   "type": "module",
   "main": "src/main.mjs",

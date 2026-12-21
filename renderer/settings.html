@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-  <title>Steal Fire 设置</title>
+  <title>StealFire 设置</title>
   <style>
     * { box-sizing: border-box }
     body { margin: 0; padding: 22px 26px; background: #101214; color: #edf1f5;
@@ -44,12 +44,12 @@
     </section>
     <section>
       <label class="row" id="trayRow" hidden>关闭主窗口时最小化到托盘<input type="checkbox" id="closeToTray"></label>
-      <small id="macHint" hidden>关闭主窗口后，Steal Fire 会继续在后台运行。</small>
+      <small id="macHint" hidden>关闭主窗口后，StealFire 会继续在后台运行。</small>
       <label class="row">启动后自动检查更新<input type="checkbox" id="autoCheckUpdates"></label>
       <label class="row"><span>开机自启 <small>仅打包版生效</small></span><input type="checkbox" id="openAtLogin"></label>
     </section>
     <section class="row">
-      <div><strong id="version">Steal Fire</strong><div id="status" role="status">正在读取版本…</div></div>
+      <div><strong id="version">StealFire</strong><div id="status" role="status">正在读取版本…</div></div>
       <button type="button" id="update" disabled>检查更新</button>
     </section>
     <footer>
@@ -136,7 +136,7 @@
       for (const key of flags) byId(key).checked = config[key];
       byId("trayRow").hidden = platform !== "win32";
       byId("macHint").hidden = platform !== "darwin";
-      byId("version").textContent = "Steal Fire v" + currentVersion;
+      byId("version").textContent = "StealFire v" + currentVersion;
       showUpdate(updaterState);
       save.disabled = false;
     }).catch(() => feedback("无法读取设置，请重新打开设置窗口。", true));

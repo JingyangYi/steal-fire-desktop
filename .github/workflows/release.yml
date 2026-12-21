@@ -106,7 +106,7 @@ jobs:
           tag="v$version"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then [[ "$tag" == "$GITHUB_REF_NAME" ]]; fi
           tr -d '\r' < dist/latest-mac.yml | grep -Fx "version: $version"
-          for file in dist/Steal-Fire-"$version"-mac-{arm64,x64}.{dmg,zip} dist/Steal-Fire-Setup-"$version"-win-x64.exe; do
+          for file in dist/StealFire-"$version"-mac-{arm64,x64}.{dmg,zip} dist/StealFire-Setup-"$version"-win-x64.exe; do
             test -s "$file"
             test -s "$file.blockmap"
           done

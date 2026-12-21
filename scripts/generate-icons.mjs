@@ -1,134 +1,142 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { crc32, deflateSync } from "node:zlib";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const build = new URL("../build/", import.meta.url);
-const svg = readFileSync(new URL("icon.svg", build), "utf8");
-const save = (name, bytes) => writeFileSync(new URL(name, build), bytes);
-function attributes(tag) {
-  const element = svg.match(new RegExp("<" + tag + "\\s+([^>]+)>"))[1];
-  return Object.fromEntries([...element.matchAll(/([\w-]+)="([^"]+)"/g)].map(([, k, v]) => [k, v]));
-}
-const rect = attributes("rect");
-const mark = attributes("path");
-const dot = attributes("circle");
+const buildDir = fileURLToPath(new URL("../build/", import.meta.url));
+const sourcePath = fileURLToPath(new URL("../build/icon-source.jpg", import.meta.url));
 
-// The source W uses only straight lines, including relative coordinates.
-function polygon(d) {
-  const tokens = d.match(/[a-z]|-?\d*\.?\d+/gi);
-  const points = [];
-  let x = 0, y = 0, command;
-  while (tokens.length) {
-    if (/^[a-z]$/i.test(tokens[0])) command = tokens.shift();
-    if (/^z$/i.test(command)) break;
-    if (!/^[mlh]$/i.test(command)) throw new Error("Unsupported icon path: " + command);
-    const relative = command === command.toLowerCase();
-    x = (relative ? x : 0) + Number(tokens.shift());
-    if (!/^h$/i.test(command)) y = (relative ? y : 0) + Number(tokens.shift());
-    points.push([x, y]);
-  }
-  return points;
-}
-const points = polygon(mark.d);
-const rgb = (color) => Buffer.from(color.slice(1), "hex");
-const background = rgb(rect.fill);
-const foreground = rgb(mark.fill);
-const radius = Number(rect.rx);
-const dotOpacity = Number(dot["fill-opacity"]);
-const cx = Number(dot.cx), cy = Number(dot.cy), r2 = Number(dot.r) ** 2;
+const PY_SCRIPT = String.raw`
+import io
+import json
+import struct
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
 
-// Oversample each scanline, taking the template from just the W and spark.
-function render(size, template = false) {
-  const samples = size <= 64 ? 8 : 4;
-  const width = size * samples;
-  const step = (template ? 22 : 32) / width;
-  const stride = size * 4 + 1;
-  const raw = Buffer.alloc(stride * size);
-  const alpha = new Float64Array(size);
-  const ink = new Float64Array(size);
-  for (let row = 0; row < width; row++) {
-    const y = (row + 0.5) * step + (template ? 3 : 0);
-    const dy = Math.max(0, Math.abs(y - 16) - (16 - radius));
-    const inset = radius - Math.sqrt(radius ** 2 - dy ** 2);
-    const edges = [];
-    let [a, b] = points.at(-1);
-    for (const [x, h] of points) {
-      if ((b > y) !== (h > y)) edges.push(a + (x - a) * (y - b) / (h - b));
-      a = x;
-      b = h;
-    }
-    edges.sort((a, b) => a - b);
-    let edge = 0;
-    for (let col = 0; col < width; col++) {
-      const x = (col + 0.5) * step + (template ? 6 : 0);
-      while (x >= edges[edge]) edge++;
-      const spark = (x - cx) ** 2 + (y - cy) ** 2 <= r2;
-      const coverage = spark ? dotOpacity : edge % 2;
-      const pixel = Math.floor(col / samples);
-      alpha[pixel] += template ? coverage : Number(x >= inset && x <= 32 - inset);
-      ink[pixel] += coverage;
-    }
-    if ((row + 1) % samples) continue;
-    for (let i = 0; i < size; i++) {
-      const offset = Math.floor(row / samples) * stride + 1 + i * 4;
-      if (!template && alpha[i]) {
-        for (let c = 0; c < 3; c++) {
-          raw[offset + c] = Math.round(background[c] + (foreground[c] - background[c]) * ink[i] / alpha[i]);
-        }
-      }
-      raw[offset + 3] = Math.round(255 * alpha[i] / samples ** 2);
-    }
-    alpha.fill(0);
-    ink.fill(0);
-  }
-  return Buffer.concat([
-    Buffer.from("89504e470d0a1a0a", "hex"),
-    chunk("IHDR", Buffer.concat([uint(size), uint(size), Buffer.from([8, 6, 0, 0, 0])])),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
+source_path = Path(sys.argv[1])
+build_dir = Path(sys.argv[2])
 
-function uint(value) {
-  const bytes = Buffer.alloc(4);
-  bytes.writeUInt32BE(value);
-  return bytes;
-}
+src = Image.open(source_path).convert("RGB")
+w, h = src.size
+assert w == h, f"Expected square icon source, got {w}x{h}"
 
-function chunk(type, data) {
-  const body = Buffer.concat([Buffer.from(type), data]);
-  return Buffer.concat([uint(data.length), body, uint(crc32(body))]);
-}
+def rounded_mask(size, radius_ratio, supersample=4):
+    hi = size * supersample
+    r = round(hi * radius_ratio)
+    mask = Image.new("L", (hi, hi), 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle((0, 0, hi - 1, hi - 1), radius=r, fill=255)
+    return mask.resize((size, size), Image.Resampling.LANCZOS)
 
-const images = new Map([16, 32, 48, 64, 128, 256, 512, 1024].map(size => [size, render(size)]));
-function ico(sizes) {
-  const header = Buffer.alloc(6 + sizes.length * 16);
-  header.writeUInt16LE(1, 2);
-  header.writeUInt16LE(sizes.length, 4);
-  let offset = header.length;
-  const layers = sizes.map((size, i) => {
-    const png = images.get(size);
-    const pos = 6 + 16 * i;
-    header[pos] = header[pos + 1] = size % 256;
-    header.writeUInt16LE(1, pos + 4);
-    header.writeUInt16LE(32, pos + 6);
-    header.writeUInt32LE(png.length, pos + 8);
-    header.writeUInt32LE(offset, pos + 12);
-    offset += png.length;
-    return png;
-  });
-  return Buffer.concat([header, ...layers]);
-}
+def make_rounded_icon(img, size, radius_ratio=0.22):
+    out = img.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+    out.putalpha(rounded_mask(size, radius_ratio))
+    return out
 
-function icns(type, bytes) {
-  return Buffer.concat([Buffer.from(type), uint(bytes.length + 8), bytes]);
-}
+def make_mac_icon(img, size, inner_ratio=0.824, radius_ratio=0.225):
+    inner_size = max(1, round(size * inner_ratio))
+    inner = img.resize((inner_size, inner_size), Image.Resampling.LANCZOS).convert("RGBA")
+    inner.putalpha(rounded_mask(inner_size, radius_ratio))
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    offset = (size - inner_size) // 2
+    canvas.paste(inner, (offset, offset), inner)
+    return canvas
 
-save("icon.png", images.get(512));
-save("icon.ico", ico([16, 32, 48, 64, 128, 256]));
-const layers = { icp4: 16, icp5: 32, icp6: 64, ic07: 128, ic08: 256, ic09: 512, ic10: 1024 };
-save("icon.icns", icns("icns", Buffer.concat(
-  Object.entries(layers).map(([type, size]) => icns(type, images.get(size))),
-)));
-save("trayTemplate.png", render(16, true));
-save("trayTemplate@2x.png", render(32, true));
-save("tray.ico", ico([16, 32]));
+def extract_flame_rgba(img, padding_ratio, monochrome=False):
+    rgb = img.convert("RGB")
+    px = rgb.load()
+    width, height = rgb.size
+    rgba = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    out = rgba.load()
+
+    # The source background is near-black (~#0b0d10); the flame is warm orange/red/yellow
+    # with a strong red channel and warm R-B spread.
+    for y in range(height):
+        for x in range(width):
+            r, g, b = px[x, y]
+            warmth = max(r - b, g - b)
+            # Smooth alpha ramp across the anti-aliased edge
+            score = max(r - 36, warmth - 18)
+            if score <= 0:
+                continue
+            alpha = min(255, int(round(score * 3.8)))
+            if monochrome:
+                out[x, y] = (0, 0, 0, alpha)
+            else:
+                out[x, y] = (r, g, b, alpha)
+
+    bbox = rgba.getbbox()
+    if bbox is None:
+        raise RuntimeError("Could not detect flame foreground in icon-source.jpg")
+    cropped = rgba.crop(bbox)
+    cw, ch = cropped.size
+    side = max(cw, ch)
+    canvas_side = int(round(side / (1.0 - 2.0 * padding_ratio)))
+    square = Image.new("RGBA", (canvas_side, canvas_side), (0, 0, 0, 0))
+    ox = (canvas_side - cw) // 2
+    oy = (canvas_side - ch) // 2
+    square.paste(cropped, (ox, oy), cropped)
+    return square
+
+def png_bytes(img):
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+def pack_ico(entries):
+    # entries: list of (size, png_data)
+    header = struct.pack("<HHH", 0, 1, len(entries))
+    offset = 6 + 16 * len(entries)
+    dir_parts = []
+    data_parts = []
+    for size, data in entries:
+        dim = size if size < 256 else 0
+        dir_parts.append(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset))
+        data_parts.append(data)
+        offset += len(data)
+    return header + b"".join(dir_parts) + b"".join(data_parts)
+
+def pack_icns(chunks):
+    # chunks: list of (tag_bytes, png_data)
+    body = b"".join(tag + struct.pack(">I", len(data) + 8) + data for tag, data in chunks)
+    return b"icns" + struct.pack(">I", len(body) + 8) + body
+
+# 1. Windows / general rounded-square icon
+win_sizes = [16, 32, 48, 64, 128, 256]
+icon_512 = make_rounded_icon(src, 512, 0.22)
+(build_dir / "icon.png").write_bytes(png_bytes(icon_512))
+(build_dir / "icon.ico").write_bytes(pack_ico([(s, png_bytes(make_rounded_icon(src, s, 0.22))) for s in win_sizes]))
+
+# 2. macOS Dock-proportioned ICNS
+icns_layers = [
+    (b"icp4", 16),
+    (b"icp5", 32),
+    (b"icp6", 64),
+    (b"ic07", 128),
+    (b"ic08", 256),
+    (b"ic09", 512),
+    (b"ic10", 1024),
+]
+(build_dir / "icon.icns").write_bytes(pack_icns([(tag, png_bytes(make_mac_icon(src, s))) for tag, s in icns_layers]))
+
+# 3. macOS monochrome menu-bar template icons
+flame_mono = extract_flame_rgba(src, padding_ratio=0.10, monochrome=True)
+tray_16 = flame_mono.resize((16, 16), Image.Resampling.LANCZOS)
+tray_32 = flame_mono.resize((32, 32), Image.Resampling.LANCZOS)
+# Ensure template RGB stays pure black with preserved alpha
+for t_img, name in [(tray_16, "trayTemplate.png"), (tray_32, "trayTemplate@2x.png")]:
+    a = t_img.split()[3]
+    pure = Image.new("RGBA", t_img.size, (0, 0, 0, 0))
+    pure.putalpha(a)
+    (build_dir / name).write_bytes(png_bytes(pure))
+
+# 4. Windows full-color transparent flame tray ICO
+flame_color = extract_flame_rgba(src, padding_ratio=0.08, monochrome=False)
+(build_dir / "tray.ico").write_bytes(pack_ico([
+    (16, png_bytes(flame_color.resize((16, 16), Image.Resampling.LANCZOS))),
+    (32, png_bytes(flame_color.resize((32, 32), Image.Resampling.LANCZOS))),
+]))
+
+print(json.dumps({"ok": True, "source": [w, h]}))
+`;
+
+execFileSync("python3", ["-c", PY_SCRIPT, sourcePath, buildDir], { stdio: "inherit" });

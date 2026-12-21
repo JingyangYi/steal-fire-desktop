@@ -147,7 +147,7 @@ function start() {
     updater.startAutoCheck();
   }).catch((error) => {
     console.error(error);
-    dialog.showErrorBox("Steal Fire 启动失败", error.message);
+    dialog.showErrorBox("StealFire 启动失败", error.message);
     app.quit();
   });
 }

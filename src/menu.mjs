@@ -20,13 +20,13 @@ export function rebuildMenu(actions) {
   const mac = process.platform === "darwin";
   const menu = Menu.buildFromTemplate([
     {
-      label: mac ? "Steal Fire" : "文件",
+      label: mac ? "StealFire" : "文件",
       submenu: [
-        { role: "about", label: "关于 Steal Fire" },
+        { role: "about", label: "关于 StealFire" },
         { label: "设置…", accelerator: "CmdOrCtrl+,", click: openSettingsWindow },
         updateMenuItem(actions),
         { type: "separator" },
-        { label: "退出 Steal Fire", accelerator: "CmdOrCtrl+Q", click: quit },
+        { label: "退出 StealFire", accelerator: "CmdOrCtrl+Q", click: quit },
       ],
     },
     {
@@ -58,7 +58,7 @@ export function rebuildMenu(actions) {
     {
       label: "帮助",
       submenu: [
-        { label: "在浏览器中打开 Steal Fire", click: () => shell.openExternal(getConfig().serverUrl).catch(console.error) },
+        { label: "在浏览器中打开 StealFire", click: () => shell.openExternal(getConfig().serverUrl).catch(console.error) },
         updateMenuItem(actions),
       ],
     },
