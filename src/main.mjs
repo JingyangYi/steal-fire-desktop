@@ -209,6 +209,15 @@ function start() {
     handleLocal("install-update", installUpdate);
     handleLocal("get-updater-state", () => updater.getState());
 
+    // The page opens from a copy on this device. After an update of the app, the first start fetches the newest page instead.
+    if (config.pageVersion !== app.getVersion()) {
+      try {
+        await windows.clearPageCopy();
+        config = saveConfig(filePath, { ...config, pageVersion: app.getVersion() });
+      } catch (error) {
+        console.warn("无法清除旧页面：", error.message);
+      }
+    }
     showMain();
     rebuildMenu(actions);
     tray = createTray(actions);

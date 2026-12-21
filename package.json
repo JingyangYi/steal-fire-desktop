@@ -1,7 +1,7 @@
 {
   "name": "steal-fire-desktop",
   "productName": "StealFire",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Cross-platform desktop wrapper for StealFire (macOS & Windows)",
   "private": true,
   "type": "module",

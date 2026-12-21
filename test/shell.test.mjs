@@ -30,7 +30,7 @@ test("missing and truncated configuration use complete defaults", t => {
   assert.deepEqual(loadConfig(file), {
     connection: "ssh", sshHost: "xtech-server", serverUrl: server,
     windowBounds: { width: 1360, height: 880, x: null, y: null, isMaximized: false },
-    closeToTray: process.platform === "win32", autoCheckUpdates: true, openAtLogin: false,
+    closeToTray: process.platform === "win32", autoCheckUpdates: true, openAtLogin: false, pageVersion: "",
   });
   writeFileSync(file, '{"windowBounds":');
   assert.deepEqual(loadConfig(file), DEFAULT_CONFIG);
@@ -43,7 +43,7 @@ test("configuration round trip normalizes the address and preserves negative mon
     connection: "address", sshHost: "me@host.example:2222",
     serverUrl: "http://localhost:3000/dev",
     windowBounds: { x: -1280, y: 4, width: 1100, height: 650, isMaximized: true },
-    closeToTray: true, autoCheckUpdates: false, openAtLogin: true,
+    closeToTray: true, autoCheckUpdates: false, openAtLogin: true, pageVersion: "0.2.1",
   };
   saveConfig(file, { ...config, serverUrl: " http://LOCALHOST:3000/dev/// " });
   assert.deepEqual(loadConfig(file), config);
@@ -240,12 +240,12 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
   const frame = { url: settings };
   const local = { senderFrame: frame, sender: { mainFrame: frame } };
   const invoke = (channel, ...args) => handlers.get("desktop:" + channel)(local, ...args);
-  return { app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu, tunnels, power };
+  return { dir, app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu, tunnels, power };
 }
 
 test("Windows shell without updater: protected IPC, shared previews, offline recovery and cache reset", async t => {
   const { app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu } =
-    await boot(t, "win32");
+    await boot(t, "win32", false, { connection: "address", pageVersion: "0.1.0" });
   const [main] = windows;
   const wc = main.webContents;
   assert.deepEqual(switches, ["disable-renderer-backgrounding", "disable-background-timer-throttling"]);
@@ -318,6 +318,15 @@ test("Windows shell without updater: protected IPC, shared previews, offline rec
   await items.find(item => item.accelerator === "CmdOrCtrl+Shift+R").click();
   assert.deepEqual(cleared, ["http", { storages: ["serviceworkers", "cachestorage"] }]);
   assert.equal(main.url, "http://localhost:3000");
+});
+
+test("the first start after an update fetches the page anew, once", async t => {
+  const { dir, cleared, windows } = await boot(t, "sunos", false, { connection: "address", pageVersion: "0.0.9", openAtLogin: true });
+  assert.deepEqual(cleared, ["http", { storages: ["serviceworkers", "cachestorage"] }]);
+  assert.equal(windows[0].url, server);
+  const config = loadConfig(join(dir, "config.json"));
+  assert.equal(config.pageVersion, "0.1.0");
+  assert.equal(config.openAtLogin, true);
 });
 
 test("macOS close hides until update installation requests exit; Edit shortcuts stay native", async t => {

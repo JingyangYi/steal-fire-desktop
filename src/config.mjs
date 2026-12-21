@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   closeToTray: process.platform === "win32",
   autoCheckUpdates: true,
   openAtLogin: false,
+  pageVersion: "",
 });
 
 const flag = (value, fallback) => typeof value === "boolean" ? value : fallback;
@@ -39,6 +40,7 @@ function validate(config) {
     closeToTray: flag(config?.closeToTray, defaults.closeToTray),
     autoCheckUpdates: flag(config?.autoCheckUpdates, defaults.autoCheckUpdates),
     openAtLogin: flag(config?.openAtLogin, defaults.openAtLogin),
+    pageVersion: typeof config?.pageVersion === "string" ? config.pageVersion : "", // the app version that last fetched the page anew
   };
 }
 

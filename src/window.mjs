@@ -216,9 +216,14 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
     return loadMain();
   }
 
-  async function clearWebCacheAndReload() {
+  // Logins, drafts and saved conversations stay.
+  async function clearPageCopy() {
     await ses.clearCache();
     await ses.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
+  }
+
+  async function clearWebCacheAndReload() {
+    await clearPageCopy();
     await reloadMain();
   }
 
@@ -239,7 +244,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
 
   return {
     getMainWindow: () => mainWindow,
-    showMainWindow, reloadMain, connectionChanged, clearWebCacheAndReload, openSettingsWindow,
+    showMainWindow, reloadMain, connectionChanged, clearPageCopy, clearWebCacheAndReload, openSettingsWindow,
     notifyUpdaterChange() {
       settingsWindow?.webContents.send("desktop:updater-changed");
     },
