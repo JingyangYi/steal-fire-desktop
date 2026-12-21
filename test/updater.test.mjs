@@ -81,7 +81,7 @@ test("streamed SHA512 rejects modified files and malformed digests", async t => 
 function fixture(overrides = {}) {
   const events = [], dialogs = [], states = [];
   const native = new EventEmitter();
-  native.quitAndInstall = () => events.push("quitAndInstall");
+  native.quitAndInstall = (...args) => events.push("quitAndInstall " + args);
   native.checkForUpdates = async () => {
     events.push("check");
     native.emit("update-not-available");
@@ -143,7 +143,7 @@ test("native checks and downloads cannot re-enter; snapshots and deferred instal
   assert.equal(dialogs.length, 1);
   assert.deepEqual(states.map(s => s.status), ["checking", "available", "downloading", "downloaded"]);
   await updater.installUpdate();
-  assert.deepEqual(events, ["check", "setQuitting", "quitAndInstall"]);
+  assert.deepEqual(events, ["check", "setQuitting", "quitAndInstall true,true"]);
 });
 
 test("signed macOS beta uses native updater; silent and interactive feedback differ", async t => {

@@ -60,7 +60,7 @@ export function createUpdater(options) {
         await mac.installUpdate();
       } else {
         setQuitting?.();
-        native.quitAndInstall();
+        native.quitAndInstall(true, true); // Windows: no installer window, and the app opens again
       }
     } catch (error) {
       fail(error, true);
