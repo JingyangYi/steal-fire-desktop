@@ -1,0 +1,65 @@
+appId: cn.fdmxllex.stealfire
+productName: Steal Fire
+copyright: Copyright © 2026 Jingyang Yi
+
+directories:
+  buildResources: build
+  output: dist
+
+files:
+  - "src/**/*"
+  - "renderer/**/*"
+  - "build/icon.png"
+  - "build/icon.ico"
+  - "build/tray*"
+  - "package.json"
+  - "!**/*.test.mjs"
+  - "!docs/**/*"
+  - "!scripts/**/*"
+  - "!.github/**/*"
+
+asar: true
+asarUnpack:
+  - "build/**"
+
+publish:
+  - provider: github
+    owner: JingyangYi
+    repo: steal-fire-desktop
+    releaseType: release
+
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: "Steal-Fire-${version}-mac-${arch}.${ext}"
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+
+dmg:
+  sign: false
+
+win:
+  icon: build/icon.ico
+  artifactName: "Steal-Fire-Setup-${version}-win-${arch}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Steal Fire
