@@ -21,6 +21,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -40,6 +41,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 private const val TUNNEL_URL = "http://127.0.0.1:$LOCAL_PORT/"
 private const val DEFAULT_URL = "https://stealfire.fdmxllex.cn/"
@@ -48,11 +50,19 @@ private const val FG = 0xFFECE9E4.toInt()
 private const val MUTED = 0xFFA8A29A.toInt()
 private const val ACCENT = 0xFFD97757.toInt()
 
+// Tells the app the colour of the page's skin, now and after every change.
+private const val WATCH_COLOR = """(() => {
+  if (window.stealFireColor) return; window.stealFireColor = true;
+  const tell = () => { const m = document.querySelector('meta[name="theme-color"]'); if (m) StealFireShell.color(m.content); };
+  new MutationObserver(tell).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ["content"] }); tell();
+})()"""
+
 /** One window: the Steal Fire page in a WebView, opened through the phone's own SSH connection to the server (or through the web address). */
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("stealfire", Context.MODE_PRIVATE) }
     private val key by lazy { PhoneKey(filesDir) }
     private val main = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var overlay: ScrollView
     private lateinit var panel: LinearLayout
@@ -128,7 +138,7 @@ class MainActivity : Activity() {
 
     private fun show(url: String) {
         pageShown = true
-        overlay.visibility = View.GONE
+        overlay.visibility = View.GONE; paintFrame()
         if (pageFailed || web.url?.startsWith(url) != true) web.loadUrl(url)
         pageFailed = false
     }
@@ -138,15 +148,23 @@ class MainActivity : Activity() {
     // ---------- views ----------
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildViews() {
-        val root = FrameLayout(this).apply { setBackgroundColor(BG) }
+        root = FrameLayout(this)
         web = WebView(this).apply {
-            setBackgroundColor(BG)
+            setBackgroundColor(pageColor)
             settings.javaScriptEnabled = true
+            addJavascriptInterface(object {
+                @JavascriptInterface fun color(value: String) { // called on a thread of the WebView
+                    if (!Regex("#[0-9a-fA-F]{6}").matches(value)) return
+                    main.post { prefs.edit().putInt("pageColor", Color.parseColor(value)).apply(); web.setBackgroundColor(pageColor); paintFrame() }
+                }
+            }, "StealFireShell")
             settings.domStorageEnabled = true
             settings.databaseEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = "${settings.userAgentString} StealFireAndroid/${BuildConfig.VERSION_NAME}"
             webViewClient = object : WebViewClient() {
+                override fun onPageCommitVisible(view: WebView, url: String) { view.evaluateJavascript(WATCH_COLOR, null) }
+                override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(WATCH_COLOR, null) }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
                     if (url.host == "127.0.0.1" || url.host == Uri.parse(prefs.getString("url", DEFAULT_URL)).host) return false
@@ -183,6 +201,17 @@ class MainActivity : Activity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+        paintFrame()
+    }
+
+    // The strips behind the status bar and the navigation bar take the colour of what is shown between them.
+    private val pageColor get() = prefs.getInt("pageColor", BG)
+    private fun paintFrame() {
+        val color = if (overlay.visibility == View.VISIBLE) BG else pageColor
+        root.setBackgroundColor(color)
+        @Suppress("DEPRECATION") run { window.statusBarColor = color; window.navigationBarColor = color } // Android 14 and older
+        val light = Color.luminance(color) > 0.4f
+        WindowInsetsControllerCompat(window, root).run { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
     }
 
     private fun showOverlay(title: String, detail: String, key: Boolean, actions: List<Pair<String, () -> Unit>>) {
@@ -199,7 +228,7 @@ class MainActivity : Activity() {
             text = label; isAllCaps = false; setOnClickListener { act() }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
         })
-        overlay.visibility = View.VISIBLE
+        overlay.visibility = View.VISIBLE; paintFrame()
     }
 
     private fun showSetup() = showOverlay("先填写服务器",

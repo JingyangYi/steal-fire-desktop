@@ -9,7 +9,10 @@ until_screen() { for _ in $(seq 1 "$2"); do screen | grep -q "$1" && return 0; s
 hits() { grep -c "$1" "$W/web.log" 2>/dev/null || true; }
 
 # The page asks for /ping every second, so a gap shows when the connection is broken.
-mkdir "$W/site"; echo '<!doctype html><meta name=viewport content="width=device-width"><h1>TEST PAGE</h1><script>setInterval(()=>fetch("/ping").catch(()=>{}),1000)</script>' > "$W/site/index.html"; echo ok > "$W/site/ping"
+mkdir "$W/site"; echo '<!doctype html><meta name=viewport content="width=device-width"><meta name=theme-color content="#F3F7F5"><h1>TEST PAGE</h1><script>setInterval(()=>fetch("/ping").catch(()=>{}),1000);setInterval(()=>fetch("/color").then(r=>r.text()).then(c=>{document.querySelector("[name=theme-color]").content=c.trim()}).catch(()=>{}),1000)</script>' > "$W/site/index.html"; echo ok > "$W/site/ping"; echo "#F3F7F5" > "$W/site/color"
+# The colour of the status bar, read between the clock and the signs at the right.
+strip() { adb exec-out screencap | python3 -c 'import sys,struct; d=sys.stdin.buffer.read(); w,h=struct.unpack("<II",d[:8]); o=len(d)-w*h*4; i=o+(8*w+w//2)*4; print("#%02X%02X%02X"%tuple(d[i:i+3]))'; }
+until_strip() { for _ in $(seq 1 15); do [ "$(strip)" = "$1" ] && return 0; sleep 1; done; echo "strip is $(strip), not $1"; return 1; }
 (cd "$W/site" && exec python3 -u -m http.server 18888 --bind 127.0.0.1) > "$W/web.log" 2>&1 & WEB=$!
 ssh-keygen -q -t ed25519 -N "" -f "$W/host"; : > "$W/keys"; chmod 600 "$W/keys"; sudo mkdir -p /run/sshd
 printf '%s\n' "Port 2222" "HostKey $W/host" "AuthorizedKeysFile $W/keys" "StrictModes no" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "UsePAM no" "PidFile $W/sshd.pid" "LogLevel VERBOSE" "PerSourcePenalties no" > "$W/sshd_config"
@@ -32,6 +35,7 @@ until_screen "服务器还不认识这台手机" 40; say $? "a key that is not o
 echo "restrict,port-forwarding,permitopen=\"127.0.0.1:18888\",command=\"/bin/false\" $KEY" >> "$W/keys"
 for _ in $(seq 1 40); do [ "$(hits 'GET /ping')" -gt 2 ] && break; sleep 1; done
 [ "$(hits 'GET /ping')" -gt 2 ]; say $? "connects by itself once the key is there, and the page runs"; sleep 2; shot 3-page
+until_strip "#F3F7F5"; say $? "the status bar has the colour of a light page"; echo "#0C1220" > "$W/site/color"; until_strip "#0C1220"; say $? "and follows when the page changes to a dark skin"; shot 3-dark
 [ "$(adb exec-out run-as $APP cat files/id_ed25519.pub)" = "$KEY" ]; say $? "the key stayed the same after a restart"
 
 sudo pkill -F "$W/sshd.pid"; for p in $(sudo lsof -t -iTCP:2222 -sTCP:ESTABLISHED -c sshd -a 2>/dev/null); do sudo kill "$p"; done; sleep 4; A=$(hits 'GET /ping'); sleep 4; B=$(hits 'GET /ping')

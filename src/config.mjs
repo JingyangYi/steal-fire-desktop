@@ -13,6 +13,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   autoCheckUpdates: true,
   openAtLogin: false,
   pageVersion: "",
+  pageColor: "#191817",
 });
 
 const flag = (value, fallback) => typeof value === "boolean" ? value : fallback;
@@ -41,6 +42,7 @@ function validate(config) {
     autoCheckUpdates: flag(config?.autoCheckUpdates, defaults.autoCheckUpdates),
     openAtLogin: flag(config?.openAtLogin, defaults.openAtLogin),
     pageVersion: typeof config?.pageVersion === "string" ? config.pageVersion : "", // the app version that last fetched the page anew
+    pageColor: /^#[0-9a-f]{6}$/i.test(config?.pageColor) ? config.pageColor : defaults.pageColor, // the skin of the page: the window opens in this colour
   };
 }
 

@@ -6,27 +6,29 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src file: 'self'; base-uri 'none'; form-action 'none'">
   <title>连接中断 · StealFire</title>
   <style>
+    :root { color-scheme: light dark; --bg: light-dark(#FAF9F5, #191817); --card: light-dark(#FFFFFF, #22211F); --line: light-dark(#DDD8CC, #3A3733);
+      --text: light-dark(#1F1E1C, #F2EFE9); --soft: light-dark(#5E5952, #A9A299); --accent: light-dark(#B95432, #D97757); --on: light-dark(#FFFFFF, #1F0F08); --err: light-dark(#B53F39, #F0918B) }
     * { box-sizing: border-box }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-      background: #101214; color: #edf1f5; font: 15px/1.65 system-ui, sans-serif }
-    main { width: min(100%, 540px); padding: 36px; background: #181b1f;
-      border: 1px solid #30363d; border-radius: 20px; box-shadow: 0 16px 48px #0003 }
+      background: var(--bg); color: var(--text); font: 15px/1.65 system-ui, sans-serif }
+    main { width: min(100%, 540px); padding: 36px; background: var(--card);
+      border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 16px 48px #0003 }
     header, footer, nav { display: flex; align-items: center; gap: 12px }
-    header { font-size: 17px; font-weight: 650; color: #e8b96e }
+    header { font-size: 17px; font-weight: 650; color: var(--accent) }
     h1 { font-size: 24px; margin: 26px 0 8px }
-    p, footer { color: #98a1ad; margin: 0 }
-    section { margin: 22px 0; padding: 14px 16px; border: 1px solid #30363d;
-      border-radius: 10px; background: #101214; overflow-wrap: anywhere; font-size: 13px }
-    code { color: #98a1ad }
+    p, footer { color: var(--soft); margin: 0 }
+    section { margin: 22px 0; padding: 14px 16px; border: 1px solid var(--line);
+      border-radius: 10px; background: var(--bg); overflow-wrap: anywhere; font-size: 13px }
+    code { color: var(--soft) }
     button { cursor: pointer; padding: 9px 16px; font: inherit; font-weight: 550;
-      color: inherit; background: transparent; border: 1px solid #30363d; border-radius: 9px }
-    button:hover { border-color: #e8b96e; filter: brightness(1.1) }
-    :focus-visible { outline: 2px solid #e8b96e; outline-offset: 3px }
-    #retry { background: #e8b96e; color: #241a0c; border-color: transparent }
+      color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 9px }
+    button:hover { border-color: var(--accent); filter: brightness(1.1) }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+    #retry { background: var(--accent); color: var(--on); border-color: transparent }
     footer { font-size: 13px; margin-top: 18px }
     code { white-space: pre-wrap }
     [hidden] { display: none }
-    #pause { color: #e8b96e; border: 0; padding: 3px }
+    #pause { color: var(--accent); border: 0; padding: 3px }
   </style>
 </head>
 <body>

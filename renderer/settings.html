@@ -6,27 +6,29 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
   <title>StealFire 设置</title>
   <style>
+    :root { color-scheme: light dark; --bg: light-dark(#FAF9F5, #191817); --card: light-dark(#FFFFFF, #22211F); --line: light-dark(#DDD8CC, #3A3733);
+      --text: light-dark(#1F1E1C, #F2EFE9); --soft: light-dark(#5E5952, #A9A299); --accent: light-dark(#B95432, #D97757); --on: light-dark(#FFFFFF, #1F0F08); --err: light-dark(#B53F39, #F0918B) }
     * { box-sizing: border-box }
-    body { margin: 0; padding: 22px 26px; background: #101214; color: #edf1f5;
-      font: 14px/1.5 system-ui, sans-serif; color-scheme: dark; accent-color: #e8b96e }
+    body { margin: 0; padding: 22px 26px; background: var(--bg); color: var(--text);
+      font: 14px/1.5 system-ui, sans-serif; accent-color: var(--accent) }
     h1 { font-size: 21px; margin: 0 0 16px }
-    section { background: #181b1f; border: 1px solid #30363d; border-radius: 12px;
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
       margin-bottom: 12px; padding: 14px 16px }
-    button, input { font: inherit; border: 1px solid #30363d; border-radius: 8px; color: inherit }
-    input[type=url], input[type=text] { display: block; width: 100%; margin: 7px 0 4px; padding: 8px 10px; background: #101214 }
+    button, input { font: inherit; border: 1px solid var(--line); border-radius: 8px; color: inherit }
+    input[type=url], input[type=text] { display: block; width: 100%; margin: 7px 0 4px; padding: 8px 10px; background: var(--bg) }
     input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; cursor: pointer }
     button { padding: 7px 12px; background: transparent; cursor: pointer; white-space: nowrap }
-    button:enabled:hover { border-color: #e8b96e; filter: brightness(1.1) }
-    :focus-visible { outline: 2px solid #e8b96e; outline-offset: 2px }
+    button:enabled:hover { border-color: var(--accent); filter: brightness(1.1) }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
     button:disabled { opacity: .6; cursor: default }
-    nav button { border: 0; padding: 3px 12px 3px 0; color: #e8b96e; font-size: 13px }
+    nav button { border: 0; padding: 3px 12px 3px 0; color: var(--accent); font-size: 13px }
     .row, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px }
     label.row { min-height: 34px; cursor: pointer }
-    small, #status, #feedback { color: #98a1ad; font-size: 13px; overflow-wrap: anywhere }
+    small, #status, #feedback { color: var(--soft); font-size: 13px; overflow-wrap: anywhere }
     #status { margin-top: 3px }
-    #feedback { color: #e8b96e }
-    #feedback.error { color: #ffaca5 }
-    #save { background: #e8b96e; color: #241a0c; font-weight: 650; padding: 9px 18px }
+    #feedback { color: var(--accent) }
+    #feedback.error { color: var(--err) }
+    #save { background: var(--accent); color: var(--on); font-weight: 650; padding: 9px 18px }
     footer { margin-top: 16px }
     [hidden] { display: none }
   </style>

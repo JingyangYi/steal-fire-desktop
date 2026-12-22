@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  BrowserWindow, Menu, Notification, clipboard, screen, session, shell,
+  BrowserWindow, Menu, Notification, clipboard, nativeTheme, screen, session, shell,
 } from "electron";
 import { classifyNavigation, decideWindowOpen, isOfflinePage } from "./url-policy.mjs";
 
@@ -12,17 +12,24 @@ const security = {
   contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
 };
 
-function webWindowOptions() {
+// The title bar and the pages of the app itself are light or dark like the skin of the page.
+function isLight(color) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+}
+const followColor = color => { nativeTheme.themeSource = isLight(color) ? "light" : "dark"; };
+
+function webWindowOptions(color) {
   return {
     title: "StealFire",
-    backgroundColor: "#101214",
+    backgroundColor: color,
     ...(existsSync(iconPath) && { icon: iconPath }),
     webPreferences: { ...security, partition },
   };
 }
 
-function previewOptions() {
-  return { ...webWindowOptions(), width: 1120, height: 780, autoHideMenuBar: true };
+function previewOptions(color) {
+  return { ...webWindowOptions(color), width: 1120, height: 780, autoHideMenuBar: true };
 }
 
 const downloadSessions = new WeakSet();
@@ -111,9 +118,10 @@ function reportLoadError(error) {
   if (error.code !== "ERR_ABORTED") console.warn("页面加载失败：", error.message);
 }
 
-export function createWindowManager({ getConfig, saveBounds, isQuitting, getConnection = () => null }) {
+export function createWindowManager({ getConfig, saveBounds, saveColor, isQuitting, getConnection = () => null }) {
   const ses = session.fromPartition(partition);
   handleDownloads(ses);
+  followColor(getConfig().pageColor);
   let mainWindow = null;
   let settingsWindow = null;
   const previews = new Set();
@@ -126,7 +134,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
 
   function openPreview(url) {
     if (decideWindowOpen(url, getConfig().serverUrl) !== "child-window") return;
-    const child = new BrowserWindow(previewOptions());
+    const child = new BrowserWindow(previewOptions(getConfig().pageColor));
     attachPreview(child);
     child.loadURL(url).catch(reportLoadError);
   }
@@ -136,7 +144,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
     wc.setWindowOpenHandler(({ url }) => {
       const action = decideWindowOpen(url, getConfig().serverUrl);
       if (action === "child-window") {
-        return { action: "allow", overrideBrowserWindowOptions: previewOptions() };
+        return { action: "allow", overrideBrowserWindowOptions: previewOptions(getConfig().pageColor) };
       }
       if (action === "external") openExternal(url);
       return { action: "deny" };
@@ -187,7 +195,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
   function createMainWindow() {
     const { windowBounds } = getConfig();
     const win = new BrowserWindow({
-      ...webWindowOptions(), ...restoredBounds(windowBounds), minWidth: 800, minHeight: 600,
+      ...webWindowOptions(getConfig().pageColor), ...restoredBounds(windowBounds), minWidth: 800, minHeight: 600,
     });
     mainWindow = win;
     bindWebContents(win);
@@ -204,6 +212,13 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
     win.webContents.on("did-fail-load", (_event, code, desc, url, isMainFrame) => {
       if (!isMainFrame || code === -3 || isOfflinePage(url) || win.isDestroyed()) return;
       showOffline(win, { code: String(code), desc });
+    });
+    win.webContents.on("did-change-theme-color", (_event, color) => {
+      // Pages without a colour of their own, such as the local ones, leave everything as it is.
+      if (!/^#[0-9a-f]{6}$/i.test(color ?? "") || win.isDestroyed()) return;
+      win.setBackgroundColor(color);
+      followColor(color);
+      if (color !== getConfig().pageColor) saveColor(color);
     });
     loadMain(win);
     return win;
@@ -234,7 +249,7 @@ export function createWindowManager({ getConfig, saveBounds, isQuitting, getConn
     if (!mainWindow || !mainWindow.isVisible() || mainWindow.isMinimized()) showMainWindow();
     const win = new BrowserWindow({
       title: "StealFire 设置", width: 520, height: 640, resizable: false,
-      parent: mainWindow, modal: false, backgroundColor: "#101214", autoHideMenuBar: true,
+      parent: mainWindow, modal: false, backgroundColor: isLight(getConfig().pageColor) ? "#FAF9F5" : "#191817", autoHideMenuBar: true,
       webPreferences: { ...security, preload: asset("./preload.cjs") },
     });
     settingsWindow = win;

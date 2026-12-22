@@ -30,7 +30,7 @@ test("missing and truncated configuration use complete defaults", t => {
   assert.deepEqual(loadConfig(file), {
     connection: "ssh", sshHost: "xtech-server", serverUrl: server,
     windowBounds: { width: 1360, height: 880, x: null, y: null, isMaximized: false },
-    closeToTray: process.platform === "win32", autoCheckUpdates: true, openAtLogin: false, pageVersion: "",
+    closeToTray: process.platform === "win32", autoCheckUpdates: true, openAtLogin: false, pageVersion: "", pageColor: "#191817",
   });
   writeFileSync(file, '{"windowBounds":');
   assert.deepEqual(loadConfig(file), DEFAULT_CONFIG);
@@ -43,7 +43,7 @@ test("configuration round trip normalizes the address and preserves negative mon
     connection: "address", sshHost: "me@host.example:2222",
     serverUrl: "http://localhost:3000/dev",
     windowBounds: { x: -1280, y: 4, width: 1100, height: 650, isMaximized: true },
-    closeToTray: true, autoCheckUpdates: false, openAtLogin: true, pageVersion: "0.2.1",
+    closeToTray: true, autoCheckUpdates: false, openAtLogin: true, pageVersion: "0.2.1", pageColor: "#F3F7F5",
   };
   saveConfig(file, { ...config, serverUrl: " http://LOCALHOST:3000/dev/// " });
   assert.deepEqual(loadConfig(file), config);
@@ -169,6 +169,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
     show() { this.visible = true; }
     hide() { this.visible = false; }
     focus() {}
+    setBackgroundColor(color) { this.color = color; }
     isVisible() { return this.visible; }
     isDestroyed() { return false; }
     isMinimized() { return false; }
@@ -180,7 +181,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
   session.clearStorageData = async opts => cleared.push(opts);
   const menu = { buildFromTemplate: items => items, setApplicationMenu(items) { this.items = items; } };
   const fake = {
-    powerMonitor: power, app, BrowserWindow, Menu: menu, Tray: class {}, nativeImage: {}, clipboard: {},
+    powerMonitor: power, app, BrowserWindow, Menu: menu, Tray: class {}, nativeImage: {}, clipboard: {}, nativeTheme: {},
     Notification: class extends EventEmitter {
       static isSupported() { return true; }
       constructor(options) { super(); this.options = options; }
@@ -318,6 +319,21 @@ test("Windows shell without updater: protected IPC, shared previews, offline rec
   await items.find(item => item.accelerator === "CmdOrCtrl+Shift+R").click();
   assert.deepEqual(cleared, ["http", { storages: ["serviceworkers", "cachestorage"] }]);
   assert.equal(main.url, "http://localhost:3000");
+});
+
+test("the window follows the colour of the page and opens in it the next time", async t => {
+  const { dir, windows } = await boot(t, "haiku", false, { connection: "address", pageVersion: "0.1.0", pageColor: "#0C1220" });
+  const theme = globalThis.fakeShell.nativeTheme, [main] = windows;
+  assert.equal(main.options.backgroundColor, "#0C1220");
+  assert.equal(theme.themeSource, "dark");
+  main.webContents.emit("did-change-theme-color", {}, "#F3F7F5");
+  assert.equal(main.color, "#F3F7F5");
+  assert.equal(theme.themeSource, "light");
+  assert.equal(loadConfig(join(dir, "config.json")).pageColor, "#F3F7F5");
+  main.webContents.emit("did-change-theme-color", {}, null);
+  assert.equal(main.color, "#F3F7F5");
+  saveConfig(join(dir, "other.json"), { ...DEFAULT_CONFIG, pageColor: "red; x" });
+  assert.equal(loadConfig(join(dir, "other.json")).pageColor, DEFAULT_CONFIG.pageColor);
 });
 
 test("the first start after an update fetches the page anew, once", async t => {

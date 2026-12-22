@@ -164,6 +164,13 @@ function start() {
           console.warn("无法保存窗口位置：", error.message);
         }
       },
+      saveColor(pageColor) {
+        try {
+          config = saveConfig(filePath, { ...config, pageColor });
+        } catch (error) {
+          console.warn("无法保存页面颜色：", error.message);
+        }
+      },
     });
 
     updater = createNoopUpdater({ app });
