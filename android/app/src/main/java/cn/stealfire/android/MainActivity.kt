@@ -59,8 +59,10 @@ class MainActivity : Activity() {
     private var tunnel: Tunnel? = null
     private var pageShown = false
     private var everReady = false
+    private var pageFailed = false // the page could not be loaded, so it has to be loaded again although the address is the same
     private var startedAt = 0L
     private var lastFailure: String? = null
+    private var lastState: TunnelState? = null
     private var chooser: ValueCallback<Array<Uri>>? = null
 
     private val mode get() = prefs.getString("mode", "ssh")!!
@@ -77,26 +79,34 @@ class MainActivity : Activity() {
         buildViews()
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         connect()
+        if (wantsSettings(intent)) openSettings()
         if (System.currentTimeMillis() - prefs.getLong("checkedAt", 0) > 12 * 3600_000L) {
             prefs.edit().putLong("checkedAt", System.currentTimeMillis()).apply()
             Updater(this).check(quiet = true)
         }
     }
 
+    // A long press on the app icon offers "设置", because the page itself covers the whole window.
+    private fun wantsSettings(intent: Intent?) = intent?.action == "cn.stealfire.android.SETTINGS"
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (wantsSettings(intent)) openSettings() }
+
     // ---------- connection ----------
     private fun connect() {
         tunnel?.stop(); tunnel = null
-        pageShown = false; everReady = false; lastFailure = null; startedAt = System.currentTimeMillis()
+        pageShown = false; everReady = false; lastFailure = null; lastState = null; startedAt = System.currentTimeMillis()
         if (mode == "address") { show(prefs.getString("url", DEFAULT_URL)!!); return }
         val server = server() ?: return showSetup()
         showOverlay("正在连接服务器", "${server.user}@${server.host}:${server.port}", key = false, actions = listOf("设置" to ::openSettings))
-        tunnel = Tunnel(server, key, { prefs.getString("hostKey:${server.host}:${server.port}", null) },
+        lateinit var mine: Tunnel
+        mine = Tunnel(server, key, { prefs.getString("hostKey:${server.host}:${server.port}", null) },
             { prefs.edit().putString("hostKey:${server.host}:${server.port}", it).apply() },
-            { state -> main.post { onTunnel(state) } }).also { it.start() }
-        main.postDelayed({ if (!everReady && tunnel != null && mode == "ssh") explainFailure() }, 20_000)
+            { state -> main.post { if (tunnel === mine) onTunnel(state) } })
+        tunnel = mine; mine.start()
+        main.postDelayed({ if (tunnel === mine && !everReady && lastState !is TunnelState.KeyRefused && lastState !is TunnelState.HostChanged) explainFailure() }, 20_000)
     }
 
     private fun onTunnel(state: TunnelState) {
+        if (state != TunnelState.Connecting) lastState = state
         when (state) {
             TunnelState.Ready -> { everReady = true; if (!pageShown) show(TUNNEL_URL) }
             TunnelState.Connecting -> Unit // the page says itself when the server stays silent
@@ -119,7 +129,8 @@ class MainActivity : Activity() {
     private fun show(url: String) {
         pageShown = true
         overlay.visibility = View.GONE
-        if (web.url?.startsWith(url) != true) web.loadUrl(url)
+        if (pageFailed || web.url?.startsWith(url) != true) web.loadUrl(url)
+        pageFailed = false
     }
 
     private fun forgetHost() { server()?.let { prefs.edit().remove("hostKey:${it.host}:${it.port}").apply() } }
@@ -143,7 +154,13 @@ class MainActivity : Activity() {
                     return true
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame && mode == "ssh" && tunnel?.connected != true) { pageShown = false; explainFailure() }
+                    if (!request.isForMainFrame) return
+                    pageFailed = true
+                    if (request.url.host == "127.0.0.1") { // the connection comes back by itself; then the page is loaded again
+                        pageShown = false; everReady = false; lastFailure = "页面没有加载成功：${error.description}"
+                        explainFailure()
+                        if (tunnel?.connected == true) main.postDelayed({ if (pageFailed && !pageShown && tunnel?.connected == true) show(TUNNEL_URL) }, 3000)
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {

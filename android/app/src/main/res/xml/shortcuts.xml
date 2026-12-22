@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="settings" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/settings">
+        <intent android:action="cn.stealfire.android.SETTINGS" android:targetPackage="cn.stealfire.android" android:targetClass="cn.stealfire.android.MainActivity" />
+    </shortcut>
+</shortcuts>

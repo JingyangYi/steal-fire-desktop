@@ -12,7 +12,8 @@ hits() { grep -c "$1" "$W/web.log" 2>/dev/null || true; }
 mkdir "$W/site"; echo '<!doctype html><meta name=viewport content="width=device-width"><h1>TEST PAGE</h1><script>setInterval(()=>fetch("/ping").catch(()=>{}),1000)</script>' > "$W/site/index.html"; echo ok > "$W/site/ping"
 (cd "$W/site" && exec python3 -u -m http.server 18888 --bind 127.0.0.1) > "$W/web.log" 2>&1 & WEB=$!
 ssh-keygen -q -t ed25519 -N "" -f "$W/host"; : > "$W/keys"; chmod 600 "$W/keys"; sudo mkdir -p /run/sshd
-printf '%s\n' "Port 2222" "HostKey $W/host" "AuthorizedKeysFile $W/keys" "StrictModes no" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "UsePAM no" "PidFile $W/sshd.pid" "LogLevel VERBOSE" > "$W/sshd_config"
+printf '%s\n' "Port 2222" "HostKey $W/host" "AuthorizedKeysFile $W/keys" "StrictModes no" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "UsePAM no" "PidFile $W/sshd.pid" "LogLevel VERBOSE" "PerSourcePenalties no" > "$W/sshd_config"
+sudo usermod -p '*' "$(id -un)" # the account of a CI machine is locked, and sshd refuses locked accounts
 server() { sudo /usr/sbin/sshd -f "$W/sshd_config" -E "$W/sshd.log"; }
 server
 
@@ -39,5 +40,13 @@ server; for _ in $(seq 1 40); do [ "$(hits 'GET /ping')" -gt $((B + 2)) ] && bre
 [ "$(hits 'GET /ping')" -gt $((B + 2)) ]; say $? "connects again without a restart of the app"
 
 adb shell input keyevent KEYCODE_HOME; sleep 5; adb shell am start -W -n $APP/.MainActivity >/dev/null; C=$(hits 'GET /ping'); sleep 5; [ "$(hits 'GET /ping')" -gt "$C" ]; say $? "goes on after a visit to the home screen"; shot 4-back
+adb shell am start -W -a $APP.SETTINGS -n $APP/.MainActivity >/dev/null; until_screen "SSH 直连" 15; say $? "the shortcut on the icon opens the settings"; shot 5-settings; adb shell input keyevent KEYCODE_BACK
+
+adb shell am force-stop $APP; sudo pkill -F "$W/sshd.pid"; adb shell am start -W -n $APP/.MainActivity >/dev/null
+until_screen "连不上服务器" 60; say $? "a server that is away is explained"; shot 6-away
+D=$(hits 'GET /ping'); server; for _ in $(seq 1 40); do [ "$(hits 'GET /ping')" -gt $((D + 2)) ] && break; sleep 1; done
+[ "$(hits 'GET /ping')" -gt $((D + 2)) ]; say $? "and the page opens by itself when it is back"
+ssh-keygen -q -t ed25519 -N "" -f "$W/host2"; mv "$W/host2" "$W/host"; adb shell am force-stop $APP; sudo pkill -F "$W/sshd.pid"; sleep 1; server; adb shell am start -W -n $APP/.MainActivity >/dev/null
+until_screen "服务器的身份变了" 40; say $? "another host key stops the app and asks"; shot 7-host
 adb logcat -d > "$OUT/logcat.txt"; ! grep -A3 "FATAL EXCEPTION" "$OUT/logcat.txt"; say $? "no crash"
 sudo cat "$W/sshd.log" > "$OUT/sshd.txt"; echo "--- sshd"; tail -15 "$OUT/sshd.txt"; cp "$W/web.log" "$OUT/web.txt"; kill $WEB; sudo pkill -F "$W/sshd.pid"; exit $bad
