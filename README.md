@@ -1,6 +1,6 @@
 # StealFire Desktop
 
-**StealFire Desktop** 是 `StealFire` 网页端（线上地址：`https://stealfire.fdmxllex.cn`）的 macOS 与 Windows 轻量桌面套壳应用，基于 Electron 构建。
+**StealFire Desktop** 是 `StealFire` 网页端（线上地址：`https://stealfire.fdmxllex.cn`）的 macOS 与 Windows 轻量桌面套壳应用，基于 Electron 构建。仓库里也有 Android 版。
 
 ## 为什么做这个桌面端
 
@@ -14,6 +14,22 @@
 - **网址**：打开 `https://stealfire.fdmxllex.cn`。启动后 SSH 一直没有连上时，应用会改用网址，并说明 SSH 失败的原因。
 
 两种方式的登录状态分开保存，第一次换到另一种方式时需要重新登录一次。
+
+## Android 版
+
+代码在 `android/`，安装包 `StealFire-<版本>-android.apk` 和桌面版放在同一个 Release 里（需要 Android 8.0 或更新）。
+
+1. 安装并打开，在“设置”里填写服务器地址、SSH 端口和用户名。
+2. 点“复制公钥”。密钥在手机上生成，私钥不离开手机。
+3. 在服务器的 `~/.ssh/authorized_keys` 里加一行。这样写，这把钥匙只能打开 Steal Fire，不能执行命令，也不能转发到别的端口：
+
+   ```
+   restrict,port-forwarding,permitopen="127.0.0.1:18888",command="/bin/false" <手机上复制的公钥>
+   ```
+
+4. app 会自动连上。以后长按图标可以打开“设置”，里面的“更多”可以检查更新。
+
+`android/e2e/run.sh` 在模拟器里走一遍以上流程，每次改动 `android/` 都会在 GitHub 上运行。
 
 ## 并行开发规划（两份独立文档）
 
