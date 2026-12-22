@@ -379,8 +379,10 @@ test("packaging includes unpacked tray assets and complete release jobs", async 
   const workflow = load(await readFile(".github/workflows/release.yml", "utf8"));
   assert.equal(workflow.on.workflow_dispatch.inputs.publish_mode.default, "draft");
   assert.deepEqual(workflow.on.push.tags, ["v*"]);
-  assert.deepEqual(workflow.jobs.release.needs, ["build-mac", "build-win"]);
-  for (const job of workflow.jobs.release.needs) {
+  assert.deepEqual(workflow.jobs.release.needs, ["build-mac", "build-win", "build-android"]);
+  const android = workflow.jobs["build-android"].steps.map(step => step.run || "").join("\n");
+  assert.ok(android.includes("testReleaseUnitTest assembleRelease") && android.includes("certificate SHA-256 digest"));
+  for (const job of ["build-mac", "build-win"]) {
     const commands = workflow.jobs[job].steps.map(step => step.run);
     assert.ok(commands.includes("npm ci") && commands.includes("npm test"));
     assert.ok(commands.indexOf("npm test") < commands.findIndex(cmd => cmd?.includes("electron-builder")));

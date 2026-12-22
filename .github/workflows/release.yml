@@ -114,7 +114,10 @@ jobs:
           gradle -p android --no-daemon testReleaseUnitTest assembleRelease -PsfVersion="$version"
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/StealFire-$version-android.apk"
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "dist/StealFire-$version-android.apk" | grep -i "SHA-256"
+          # Android refuses an update that is signed with another certificate.
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs "dist/StealFire-$version-android.apk" | tee certs.txt
+          grep -q "certificate SHA-256 digest: 03318b6117ec3b239295267d60abf5aba60be5356b588e541433bc9a3655eafb" certs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: packages-android
