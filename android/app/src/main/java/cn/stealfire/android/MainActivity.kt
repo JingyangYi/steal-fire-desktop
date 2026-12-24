@@ -118,7 +118,10 @@ class MainActivity : Activity() {
     private fun pageReady(url: String) {
         if (Uri.parse(url).path != "/") return // the login
         openTarget()
-        if (NoticeService.wanted(this)) NoticeService.askAgain()
+        if (NoticeService.wanted(this)) {
+            NoticeService.askAgain()
+            if (!prefs.getBoolean("batteryAsked", false) && NoticeService.canShow(this)) askForBattery() // the app was closed between the two questions
+        }
         else if (!prefs.contains("notify") && !asking) { asking = true; offerNotices() }
     }
 
@@ -149,6 +152,7 @@ class MainActivity : Activity() {
     @SuppressLint("BatteryLife") // the app is not in a store, and without this Android cuts the connection of a phone that lies still
     private fun askForBattery() {
         NoticeService.follow(this)
+        prefs.edit().putBoolean("batteryAsked", true).apply()
         if (!NoticeService.mayRunAlways(this)) open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
     }
 

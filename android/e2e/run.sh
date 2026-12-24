@@ -11,7 +11,7 @@ has() { [ "$(grep -c -- "$1")" -gt 0 ]; }
 hits() { grep -c "$1" "$W/web.log" 2>/dev/null || true; }
 
 # The page asks for /ping every second, so a gap shows when the connection is broken.
-mkdir "$W/site"; echo '<!doctype html><meta name=viewport content="width=device-width"><meta name=theme-color content="#F3F7F5"><h1>TEST PAGE</h1><script>document.cookie="sf_session=test;path=/";setInterval(()=>fetch("/ping?at="+location.hash.slice(1)).catch(()=>{}),1000);setInterval(()=>fetch("/color").then(r=>r.text()).then(c=>{document.querySelector("[name=theme-color]").content=c.trim()}).catch(()=>{}),1000)</script>' > "$W/site/index.html"; echo ok > "$W/site/ping"; echo "#F3F7F5" > "$W/site/color"
+mkdir "$W/site"; echo '<!doctype html><meta name=viewport content="width=device-width"><meta name=theme-color content="#F3F7F5"><h1>TEST PAGE</h1><script>document.cookie="sf_session=test;path=/";setInterval(()=>fetch("/ping?at="+location.hash.slice(1),{cache:"no-store"}).catch(()=>{}),1000);setInterval(()=>fetch("/color",{cache:"no-store"}).then(r=>r.text()).then(c=>{document.querySelector("[name=theme-color]").content=c.trim()}).catch(()=>{}),1000)</script>' > "$W/site/index.html"; echo ok > "$W/site/ping"; echo "#F3F7F5" > "$W/site/color"
 # The colour of the status bar, read between the clock and the signs at the right.
 strip() { adb exec-out screencap | python3 -c 'import sys,struct; d=sys.stdin.buffer.read(); w,h=struct.unpack("<II",d[:8]); o=len(d)-w*h*4; i=o+(8*w+w//2)*4; print("#%02X%02X%02X"%tuple(d[i:i+3]))'; }
 until_strip() { for _ in $(seq 1 15); do [ "$(strip)" = "$1" ] && return 0; sleep 1; done; echo "strip is $(strip), not $1"; return 1; }
@@ -48,7 +48,7 @@ item() { printf '[{"id":"%s","title":"%s","kind":"%s","at":%s000}]' "$1" "$2" "$
 ID1=11111111-1111-4111-8111-111111111111; ID2=22222222-2222-4222-8222-222222222222
 adb reverse tcp:18889 tcp:18889
 until_screen "任务完成时通知你" 20; say $? "asks once whether to tell about finished tasks"; shot n1-offer
-until_tap "开启"; until_tap "Allow"; say $? "Android asks for the permission to show notices"; sleep 1; shot n2-battery; until_tap "Allow"; say $? "and for leave to run in the background"; sleep 2
+until_tap "开启"; until_tap "Allow"; say $? "Android asks for the permission to show notices"; sleep 1; shot n2-battery; until_tap "Allow" || { echo "the system closed the app in between, so it is opened again"; adb shell am start -W -n $APP/.MainActivity >/dev/null; until_tap "Allow"; }; say $? "and for leave to run in the background"; sleep 2
 adb shell dumpsys activity services $APP | has "isForeground=true"; say $? "waits in a foreground service"
 adb shell dumpsys deviceidle whitelist | has $APP; say $? "is free from battery limits"
 adb shell input keyevent KEYCODE_HOME; sleep 2; item $ID1 "TASK ONE" done; until_told "TASK ONE" 15; say $? "a finished task is told while the app is not on the screen"
