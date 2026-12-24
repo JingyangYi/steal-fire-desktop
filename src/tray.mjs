@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Menu, Tray, nativeImage } from "electron";
+import { badgeImage, badgeText } from "./badge.mjs";
 import { updateMenuItem } from "./menu.mjs";
 
 export function createTray(actions) {
@@ -39,10 +40,17 @@ export function createTray(actions) {
       ]));
     }
     updateMenu();
-    return { updateMenu, destroy: () => tray.destroy() };
+    return {
+      updateMenu,
+      setCount(count) {
+        if (!mac) tray.setImage(count ? badgeImage("tray", count) : image); // on the Mac the Dock shows the number
+        tray.setToolTip(count ? "StealFire：" + badgeText(count) : "StealFire");
+      },
+      destroy: () => tray.destroy(),
+    };
   } catch (error) {
     tray?.destroy();
     console.warn("跳过创建系统托盘：", error.message);
-    return { updateMenu() {}, destroy() {} };
+    return { updateMenu() {}, setCount() {}, destroy() {} };
   }
 }

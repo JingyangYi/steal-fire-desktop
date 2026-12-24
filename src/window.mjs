@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
   BrowserWindow, Menu, Notification, clipboard, nativeTheme, screen, session, shell,
 } from "electron";
+import { badgeImage, badgeText } from "./badge.mjs";
 import { classifyNavigation, decideWindowOpen, isOfflinePage } from "./url-policy.mjs";
 
 const asset = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -125,6 +126,14 @@ export function createWindowManager({ getConfig, saveBounds, saveColor, isQuitti
   let mainWindow = null;
   let settingsWindow = null;
   const previews = new Set();
+  let count = 0;
+  let pageOpened = () => {};
+
+  // Windows has one place for a sign on a taskbar button, its lower right corner. A window that was hidden comes back without the sign.
+  function paintCount() {
+    if (process.platform !== "win32" || !mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setOverlayIcon(count ? badgeImage("overlay", count) : null, badgeText(count));
+  }
 
   function attachPreview(child) {
     previews.add(child);
@@ -200,6 +209,8 @@ export function createWindowManager({ getConfig, saveBounds, saveColor, isQuitti
     mainWindow = win;
     bindWebContents(win);
     rememberBounds(win, saveBounds);
+    win.on("show", paintCount);
+    win.webContents.on("did-navigate", () => pageOpened());
     if (windowBounds.isMaximized) win.maximize();
     win.on("close", (event) => {
       if (isQuitting()) return;
@@ -260,6 +271,12 @@ export function createWindowManager({ getConfig, saveBounds, saveColor, isQuitti
   }
 
   return {
+    fetchPage: (url, options) => ses.fetch(url, options), // with the login of the page
+    onPageOpened(fn) { pageOpened = fn; },
+    setCount(n) {
+      count = n;
+      paintCount();
+    },
     getMainWindow: () => mainWindow,
     showMainWindow, reloadMain, connectionChanged, clearPageCopy, clearWebCacheAndReload, openSettingsWindow,
     notifyUpdaterChange() {

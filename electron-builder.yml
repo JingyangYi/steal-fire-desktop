@@ -12,6 +12,7 @@ files:
   - "build/icon.png"
   - "build/icon.ico"
   - "build/tray*"
+  - "build/badges/*"
   - "package.json"
   - "!**/*.test.mjs"
   - "!docs/**/*"

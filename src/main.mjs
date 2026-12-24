@@ -6,6 +6,7 @@ import { TUNNEL_URL, createTunnel, needsSetup, normalizeSshHost } from "./tunnel
 import { createWindowManager } from "./window.mjs";
 import { rebuildMenu } from "./menu.mjs";
 import { createTray } from "./tray.mjs";
+import { createNotices } from "./notices.mjs";
 
 function createNoopUpdater({ app }) {
   const state = {
@@ -77,7 +78,7 @@ function start() {
   app.commandLine.appendSwitch("disable-background-timer-throttling");
 
   let isQuitting = false;
-  let updater, windows, tray, tunnel = null;
+  let updater, windows, tray, notices, tunnel = null;
   const setQuitting = () => { isQuitting = true; };
   const showMain = () => {
     if (!isQuitting) windows?.showMainWindow();
@@ -92,6 +93,7 @@ function start() {
     updater?.stopAutoCheck();
   });
   app.on("will-quit", () => {
+    notices?.stop();
     tray?.destroy();
     tunnel?.stop();
   });
@@ -145,13 +147,14 @@ function start() {
             void giveUpSsh(current).catch(console.error);
           }
           windows?.connectionChanged();
+          if (status === "ready") notices?.again();
         },
       });
       tunnel = current;
       patience = setTimeout(giveUpSsh, SSH_PATIENCE, current);
     };
     await connect();
-    powerMonitor.on("resume", () => tunnel?.restart());
+    powerMonitor.on("resume", () => { tunnel?.restart(); notices?.again(); });
     applyLoginSetting(config);
     windows = createWindowManager({
       getConfig,
@@ -201,7 +204,7 @@ function start() {
       const changed = key => config[key] !== previous[key];
       const again = changed("connection") || changed("sshHost") || (viaAddress && config.connection === "ssh");
       if (again) await connect();
-      if (again || changed("serverUrl")) windows.reloadMain();
+      if (again || changed("serverUrl")) { windows.reloadMain(); notices?.again(); }
       if (config.openAtLogin !== previous.openAtLogin) applyLoginSetting(config);
       if (config.autoCheckUpdates !== previous.autoCheckUpdates) {
         if (config.autoCheckUpdates) updater.startAutoCheck();
@@ -228,6 +231,18 @@ function start() {
     showMain();
     rebuildMenu(actions);
     tray = createTray(actions);
+    // The number of replies that have ended and were not read yet, on the icon of the app.
+    notices = createNotices({
+      fetch: windows.fetchPage,
+      getUrl: () => (tunnel && tunnel.getState().status !== "ready" ? null : getConfig().serverUrl),
+      show(count) {
+        if (process.platform === "darwin") app.dock?.setBadge(count ? String(count) : "");
+        windows.setCount(count);
+        tray?.setCount(count);
+      },
+    });
+    windows.onPageOpened(notices.again); // a login has just happened, perhaps
+    notices.start();
     const { createUpdater } = await loadUpdaterModule();
     if (isQuitting) return;
     updater = createUpdater({

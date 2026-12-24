@@ -374,6 +374,7 @@ test("packaging includes unpacked tray assets and complete release jobs", async 
   const builder = load(await readFile("electron-builder.yml", "utf8"));
   assert.ok(builder.asarUnpack.includes("build/**"));
   assert.ok(builder.files.includes("build/tray*"));
+  assert.ok(builder.files.includes("build/badges/*"));
   assert.equal(builder.win.publisherName, undefined);
   assert.equal(builder.publish[0].provider, "github");
   const workflow = load(await readFile(".github/workflows/release.yml", "utf8"));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,9 +132,10 @@ test("offline retry pauses, resumes and navigates once after ten active seconds"
   assert.equal(tick, null);
 });
 
+let boots = 0;
 // Run the real entry point without a GUI, redirecting Electron imports in this test process only.
 async function boot(t, platform, withUpdater = false, config = { connection: "address" }) {
-  const dir = tempDir(t);
+  const dir = tempDir(t), run = platform + ++boots; // a module is loaded anew only under a new address
   writeFileSync(join(dir, "config.json"), JSON.stringify(config));
   const tunnels = [];
   const power = new EventEmitter();
@@ -146,6 +147,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
   const revealed = [];
   const cleared = [];
   const switches = [];
+  const asked = [], docks = [], trays = [];
   const app = Object.assign(new EventEmitter(), {
     requestSingleInstanceLock: () => true,
     getVersion: () => "0.1.0",
@@ -153,6 +155,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
     commandLine: { appendSwitch: name => switches.push(name) },
     quit: () => app.emit("before-quit"),
     whenReady: () => Promise.resolve(),
+    dock: { setBadge: text => docks.push(text) },
   });
   class BrowserWindow extends EventEmitter {
     constructor(options) {
@@ -169,6 +172,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
     show() { this.visible = true; }
     hide() { this.visible = false; }
     focus() {}
+    setOverlayIcon(image, text) { this.overlay = image && image.name; this.overlayText = text; }
     setBackgroundColor(color) { this.color = color; }
     isVisible() { return this.visible; }
     isDestroyed() { return false; }
@@ -177,11 +181,24 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
     isMaximized() { return true; }
   }
 
+  // The server answers when it wants to; the test plays that part with asked[i].answer(count).
+  session.fetch = (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("aborted")));
+    asked.push({ url, answer: (count, status = 200) => resolve({ status, ok: status === 200, json: async () => ({ tag: "t" + count, count, items: [] }) }) });
+  });
+  class Tray extends EventEmitter {
+    constructor(image) { super(); this.image = image.name; trays.push(this); }
+    setImage(image) { this.image = image.name; }
+    setToolTip(text) { this.tip = text; }
+    setContextMenu() {}
+    destroy() {}
+  }
+  const nativeImage = { createFromPath: path => ({ name: path.split(/[\\/]/).pop(), isEmpty: () => !existsSync(path), setTemplateImage() {} }) };
   session.clearCache = async () => cleared.push("http");
   session.clearStorageData = async opts => cleared.push(opts);
   const menu = { buildFromTemplate: items => items, setApplicationMenu(items) { this.items = items; } };
   const fake = {
-    powerMonitor: power, app, BrowserWindow, Menu: menu, Tray: class {}, nativeImage: {}, clipboard: {}, nativeTheme: {},
+    powerMonitor: power, app, BrowserWindow, Menu: menu, Tray, nativeImage, clipboard: {}, nativeTheme: {},
     Notification: class extends EventEmitter {
       static isSupported() { return true; }
       constructor(options) { super(); this.options = options; }
@@ -196,7 +213,7 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { value: platform });
   globalThis.fakeShell = fake;
-  const stub = source => ({ url: "data:text/javascript," + encodeURIComponent(source) + "#" + platform, shortCircuit: true });
+  const stub = source => ({ url: "data:text/javascript," + encodeURIComponent(source) + "#" + run, shortCircuit: true });
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === "electron") return stub("export const {" + Object.keys(fake) + "} = globalThis.fakeShell");
@@ -209,13 +226,14 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
           export const createTunnel = globalThis.fakeShell.createTunnel`);
       }
       const resolved = next(specifier, context);
-      if (["./window.mjs", "./menu.mjs", "./tray.mjs"].includes(specifier)) {
-        return { ...resolved, url: resolved.url + "?" + platform };
+      if (["./window.mjs", "./menu.mjs", "./tray.mjs", "./badge.mjs"].includes(specifier)) {
+        return { ...resolved, url: resolved.url + "?" + run };
       }
       return resolved;
     },
   });
   t.after(() => {
+    app.emit("will-quit");
     hooks.deregister();
     delete globalThis.fakeShell;
     Object.defineProperty(process, "platform", original);
@@ -236,12 +254,12 @@ async function boot(t, platform, withUpdater = false, config = { connection: "ad
     installUpdate: options.setQuitting,
   });
   t.mock.method(console, "warn", () => {});
-  await import("../src/main.mjs?" + platform + (config.connection || ""));
+  await import("../src/main.mjs?" + run);
   await new Promise(resolve => setImmediate(resolve));
   const frame = { url: settings };
   const local = { senderFrame: frame, sender: { mainFrame: frame } };
   const invoke = (channel, ...args) => handlers.get("desktop:" + channel)(local, ...args);
-  return { dir, app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu, tunnels, power };
+  return { dir, app, handlers, invoke, windows, external, session, notices, revealed, cleared, switches, menu, tunnels, power, asked, docks, trays };
 }
 
 test("Windows shell without updater: protected IPC, shared previews, offline recovery and cache reset", async t => {
@@ -471,4 +489,65 @@ test("SSH that never works: the page opens through the address and a message say
   assert.equal(main.url, server);
   assert.match(messages[1].detail, /20 秒内没有连上/);
   assert.equal((await invoke("get-settings")).config.connection, "address", "the user chose to stay with the address");
+});
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+test("Windows shows the number of finished conversations on the taskbar button and on the tray icon", async t => {
+  const { windows: [main], asked, trays: [tray], docks } = await boot(t, "win32", false, { connection: "address", pageVersion: "0.1.0" });
+  assert.equal(asked[0].url, server + "/api/notices?after=&wait=80");
+  asked[0].answer(3);
+  await settle();
+  assert.equal(main.overlay, "overlay-3.png");
+  assert.match(main.overlayText, /^3 个对话/);
+  assert.equal(tray.image, "tray-3.png");
+  assert.match(tray.tip, /3 个对话/);
+  assert.equal(asked[1].url, server + "/api/notices?after=t3&wait=80");
+  asked[1].answer(12);
+  await settle();
+  assert.equal(main.overlay, "overlay-9plus.png");
+  assert.match(main.overlayText, /^12 个对话/);
+  // Windows forgets the sign of a window that was hidden.
+  main.overlay = null;
+  main.emit("show");
+  assert.equal(main.overlay, "overlay-9plus.png");
+  asked[2].answer(0);
+  await settle();
+  assert.equal(main.overlay, null);
+  assert.equal(tray.image, "tray.ico");
+  assert.equal(tray.tip, "StealFire");
+  assert.deepEqual(docks, []);
+});
+
+test("the Mac shows the number on the Dock; a lost login takes it away and a new page asks at once", async t => {
+  const { windows: [main], asked, docks } = await boot(t, "darwin", false, { connection: "address", pageVersion: "0.1.0" });
+  asked[0].answer(12);
+  await settle();
+  assert.deepEqual(docks, ["12"]);
+  assert.equal(main.overlay, undefined);
+  asked[1].answer(0, 401);
+  await settle();
+  assert.deepEqual(docks, ["12", ""]);
+  assert.equal(asked.length, 2);
+  main.webContents.emit("did-navigate");
+  await settle();
+  assert.equal(asked[2].url, server + "/api/notices?after=&wait=80");
+});
+
+test("an unreachable server takes the number away only after four failures", async () => {
+  const { createNotices } = await import("../src/notices.mjs");
+  const shown = [];
+  let calls = 0;
+  const notices = createNotices({
+    sleep: 0, getUrl: () => server, show: n => shown.push([calls, n]),
+    async fetch() {
+      if (++calls === 1) return { status: 200, ok: true, json: async () => ({ tag: "a", count: 2 }) };
+      if (calls === 5) assert.deepEqual(shown, [[1, 2]]);
+      if (calls > 7) notices.stop();
+      throw new Error("offline");
+    },
+  });
+  notices.start();
+  while (calls < 8) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(shown, [[1, 2], [5, 0]]);
 });

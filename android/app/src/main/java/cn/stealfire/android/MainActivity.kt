@@ -1,5 +1,6 @@
 package cn.stealfire.android
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -16,6 +17,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -43,8 +45,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-private const val TUNNEL_URL = "http://127.0.0.1:$LOCAL_PORT/"
-private const val DEFAULT_URL = "https://stealfire.fdmxllex.cn/"
+const val TUNNEL_URL = "http://127.0.0.1:$LOCAL_PORT/"
+const val DEFAULT_URL = "https://stealfire.fdmxllex.cn/"
 private const val BG = 0xFF1B1A19.toInt()
 private const val FG = 0xFFECE9E4.toInt()
 private const val MUTED = 0xFFA8A29A.toInt()
@@ -74,6 +76,7 @@ class MainActivity : Activity() {
     private var lastFailure: String? = null
     private var lastState: TunnelState? = null
     private var chooser: ValueCallback<Array<Uri>>? = null
+    private var target: String? = null // the conversation of a notice that was tapped, until the page has opened it
 
     private val mode get() = prefs.getString("mode", "ssh")!!
     private fun server(): Server? {
@@ -87,6 +90,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         key.ensure("stealfire-android-${Build.MODEL.replace(Regex("[^A-Za-z0-9._-]"), "")}")
         buildViews()
+        takeTarget(intent)
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         connect()
         if (wantsSettings(intent)) openSettings()
@@ -98,7 +102,66 @@ class MainActivity : Activity() {
 
     // A long press on the app icon offers "设置", because the page itself covers the whole window.
     private fun wantsSettings(intent: Intent?) = intent?.action == "cn.stealfire.android.SETTINGS"
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (wantsSettings(intent)) openSettings() }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (wantsSettings(intent)) openSettings(); takeTarget(intent); openTarget() }
+
+    // ---------- notices ----------
+    private fun takeTarget(intent: Intent?) { intent?.getStringExtra(NoticeService.EXTRA_ID)?.takeIf { CONVERSATION.matches(it) }?.let { target = it } }
+
+    /** Only the page itself can open a conversation, so this waits until the page is there and somebody is logged in. */
+    private fun openTarget() {
+        val id = target ?: return
+        if (!pageShown || pageFailed || web.progress < 100 || Uri.parse(web.url ?: return).path != "/") return
+        target = null
+        web.evaluateJavascript("location.hash = '#/s/$id'", null)
+    }
+
+    private fun pageReady(url: String) {
+        if (Uri.parse(url).path != "/") return // the login
+        openTarget()
+        if (NoticeService.wanted(this)) NoticeService.askAgain()
+        else if (!prefs.contains("notify") && !asking) { asking = true; offerNotices() }
+    }
+
+    private var asking = false
+    private fun offerNotices() {
+        AlertDialog.Builder(this).setTitle("任务完成时通知你？")
+            .setMessage("Claude 回复完了，或者在等你回答时，手机会收到通知，点开就是那个对话。\n\n为此 Steal Fire 要在后台一直连着服务器：通知栏里会有一条“正在等待任务完成”，也会多用一点电。\n\n接下来系统会问两件事，都要允许：发送通知；不受电池优化限制。")
+            .setPositiveButton("开启") { _, _ -> setNotices(true) }
+            .setNegativeButton("不用") { _, _ -> setNotices(false) }
+            .show()
+    }
+
+    private fun setNotices(on: Boolean) {
+        prefs.edit().putBoolean("notify", on).remove("told").apply() // what ended before this moment is not news
+        if (!on) { NoticeService.follow(this); return }
+        NoticeService.channels(this)
+        if (Build.VERSION.SDK_INT >= 33 && !NoticeService.canShow(this)) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
+        else askForBattery()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != NOTIFY || grantResults.isEmpty()) return
+        if (!NoticeService.canShow(this)) toast("系统没有允许发通知。可以在系统设置里找到 Steal Fire，再打开通知")
+        askForBattery()
+    }
+
+    @SuppressLint("BatteryLife") // the app is not in a store, and without this Android cuts the connection of a phone that lies still
+    private fun askForBattery() {
+        NoticeService.follow(this)
+        if (!NoticeService.mayRunAlways(this)) open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    private fun open(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast("系统没有这个页面，请在系统设置里找到 Steal Fire") } }
+
+    private fun showNotices() {
+        val on = NoticeService.wanted(this)
+        AlertDialog.Builder(this).setTitle("任务完成通知")
+            .setMessage(NoticeService.status(this) + "\n\n如果锁屏一段时间后收不到：在系统的应用设置里，把 Steal Fire 的“自启动”和“后台运行”（有的手机写作“允许完全后台行为”）都打开。")
+            .setPositiveButton(if (on) "关闭通知" else "开启通知") { _, _ -> setNotices(!on) }
+            .setNeutralButton("系统应用设置") { _, _ -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            .setNegativeButton("返回", null).show()
+    }
 
     // ---------- connection ----------
     private fun connect() {
@@ -141,6 +204,7 @@ class MainActivity : Activity() {
         overlay.visibility = View.GONE; paintFrame()
         if (pageFailed || web.url?.startsWith(url) != true) web.loadUrl(url)
         pageFailed = false
+        openTarget()
     }
 
     private fun forgetHost() { server()?.let { prefs.edit().remove("hostKey:${it.host}:${it.port}").apply() } }
@@ -164,7 +228,7 @@ class MainActivity : Activity() {
             settings.userAgentString = "${settings.userAgentString} StealFireAndroid/${BuildConfig.VERSION_NAME}"
             webViewClient = object : WebViewClient() {
                 override fun onPageCommitVisible(view: WebView, url: String) { view.evaluateJavascript(WATCH_COLOR, null) }
-                override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(WATCH_COLOR, null) }
+                override fun onPageFinished(view: WebView, url: String) { view.evaluateJavascript(WATCH_COLOR, null); if (pageShown && !pageFailed) pageReady(url) }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
                     if (url.host == "127.0.0.1" || url.host == Uri.parse(prefs.getString("url", DEFAULT_URL)).host) return false
@@ -265,8 +329,8 @@ class MainActivity : Activity() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                AlertDialog.Builder(this).setItems(arrayOf("复制本机公钥", "检查更新", "忘记服务器指纹")) { _, which ->
-                    when (which) { 0 -> copyKey(); 1 -> Updater(this).check(quiet = false); 2 -> { forgetHost(); toast("下次连接时重新记住服务器指纹") } }
+                AlertDialog.Builder(this).setItems(arrayOf("任务完成通知", "检查更新", "复制本机公钥", "忘记服务器指纹")) { _, which ->
+                    when (which) { 0 -> showNotices(); 1 -> Updater(this).check(quiet = false); 2 -> copyKey(); 3 -> { forgetHost(); toast("下次连接时重新记住服务器指纹") } }
                 }.show()
             }
         }
@@ -299,6 +363,8 @@ class MainActivity : Activity() {
     @Deprecated("Back before Android 13")
     override fun onBackPressed() = back()
 
+    override fun onStart() { super.onStart(); NoticeService.onScreen = true; if (NoticeService.wanted(this)) NoticeService.follow(this) }
+    override fun onStop() { super.onStop(); NoticeService.onScreen = false }
     override fun onResume() { super.onResume(); web.onResume(); tunnel?.poke() }
     override fun onPause() { super.onPause(); web.onPause(); CookieManager.getInstance().flush() }
     override fun onDestroy() { tunnel?.stop(); web.destroy(); super.onDestroy() }
@@ -310,5 +376,5 @@ class MainActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    private companion object { const val PICK = 7 }
+    private companion object { const val PICK = 7; const val NOTIFY = 8 }
 }
