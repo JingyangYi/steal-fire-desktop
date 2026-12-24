@@ -181,6 +181,7 @@ class NoticeService : Service() {
 
     private fun waiting(): Notification = NotificationCompat.Builder(this, WAITING)
         .setSmallIcon(R.drawable.ic_notice).setContentTitle("正在等待任务完成")
+        .setGroup(WAITING) // otherwise Android folds it together with a finished task, and the first tap only unfolds them
         .setPriority(NotificationCompat.PRIORITY_LOW).setOngoing(true).setShowWhen(false).setContentIntent(opens(null)).build()
 
     private fun opens(id: String?): PendingIntent = PendingIntent.getActivity(this, id?.hashCode() ?: 0,
