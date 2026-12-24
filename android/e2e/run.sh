@@ -59,7 +59,9 @@ adb shell input keyevent KEYCODE_HOME; sleep 2; item $ID1 "TASK THREE" done; unt
 echo "[]" > "$W/items.json"; for _ in $(seq 1 15); do told "TASK THREE" || break; sleep 1; done; ! told "TASK THREE"; say $? "goes away when it was read on another device"
 adb shell input keyevent KEYCODE_SLEEP; sleep 2; adb shell dumpsys battery unplug; adb shell dumpsys deviceidle force-idle; sleep 5; item $ID1 "TASK FOUR" stopped; until_told "TASK FOUR" 40; say $? "is told while the phone sleeps"
 adb shell dumpsys deviceidle unforce; adb shell dumpsys battery reset
-P1=$(adb shell pidof $APP); adb shell run-as $APP kill -9 "$P1"; for _ in $(seq 1 90); do P2=$(adb shell pidof $APP); [ -n "$P2" ] && [ "$P2" != "$P1" ] && break; sleep 1; done; item $ID2 "TASK FIVE" ask; until_told "TASK FIVE" 30; say $? "goes on after the system ended the app"
+P1=$(adb shell pidof $APP); adb shell run-as $APP kill -9 "$P1"; item $ID2 "TASK FIVE" ask; T0=$SECONDS
+# Android restarts the service after a second, or after some minutes when the app was ended shortly before. The app's own alarm comes within about ten minutes.
+while [ $((SECONDS - T0)) -lt 780 ]; do told "TASK FIVE" && break; sleep 2; done; told "TASK FIVE"; say $? "comes back after the system ended the app, and tells what it missed (after $((SECONDS - T0)) s)"
 adb install -r "$1" >/dev/null; sleep 3; item $ID1 "TASK SIX" done; until_told "TASK SIX" 40; say $? "goes on after an update, without opening the app"
 echo "[]" > "$W/items.json"; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; adb shell am start -W -n $APP/.MainActivity >/dev/null
 A=$(hits 'GET /ping'); for _ in $(seq 1 90); do [ "$(hits 'GET /ping')" -gt $((A + 4)) ] && break; sleep 1; done; ! screen | has "任务完成时通知你"; say $? "does not ask a second time"
