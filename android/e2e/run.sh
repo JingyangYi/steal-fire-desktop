@@ -23,6 +23,8 @@ sudo usermod -p '*' "$(id -un)" # the account of a CI machine is locked, and ssh
 server() { sudo /usr/sbin/sshd -f "$W/sshd_config" -E "$W/sshd.log"; }
 server
 
+# After the first boot the Google services restart once, and Android then ends every app that uses their fonts. The test begins when they have kept one process for 100 s.
+G0=; GT=$SECONDS; B0=$SECONDS; while [ $((SECONDS - GT)) -lt 100 ] && [ $((SECONDS - B0)) -lt 420 ]; do G1=$(adb shell pidof com.google.android.gms.persistent); [ "$G1" = "$G0" ] || { G0=$G1; GT=$SECONDS; }; sleep 3; done; echo "waited $((SECONDS - B0)) s for the Google services"
 adb install -r "$1"; say $? "installs"
 adb logcat -c; adb shell am start -W -n $APP/.MainActivity >/dev/null
 until_screen "先填写服务器" 40; say $? "first start asks for the server"; screen | has "ssh-ed25519 "; say $? "and shows the public key"; shot 1-setup
