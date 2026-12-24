@@ -10,7 +10,7 @@ const asset = (path) => fileURLToPath(new URL(path, import.meta.url));
 const iconPath = asset("../build/icon.png");
 const partition = "persist:steal-fire";
 const security = {
-  contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
+  contextIsolation: true, nodeIntegration: false, sandbox: true,
 };
 
 // The title bar and the pages of the app itself are light or dark like the skin of the page.

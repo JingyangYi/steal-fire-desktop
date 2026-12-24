@@ -267,7 +267,7 @@ test("Windows shell without updater: protected IPC, shared previews, offline rec
     await boot(t, "win32", false, { connection: "address", pageVersion: "0.1.0" });
   const [main] = windows;
   const wc = main.webContents;
-  assert.deepEqual(switches, ["disable-renderer-backgrounding", "disable-background-timer-throttling"]);
+  assert.deepEqual(switches, []); // a hidden window rests
   assert.equal(invoke("get-settings").updaterState.mode, "disabled");
   assert.equal(handlers.size, 7);
   for (const handler of handlers.values()) {
@@ -276,7 +276,7 @@ test("Windows shell without updater: protected IPC, shared previews, offline rec
   }
   assert.deepEqual(main.options.webPreferences, {
     partition: "persist:steal-fire", sandbox: true, nodeIntegration: false,
-    contextIsolation: true, backgroundThrottling: false,
+    contextIsolation: true,
   });
   const preview = wc.open({ url: server + "/api/file?path=x" });
   assert.equal(preview.action, "allow");
@@ -493,14 +493,14 @@ test("SSH that never works: the page opens through the address and a message say
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 
-test("Windows shows the number of finished conversations on the taskbar button and on the tray icon", async t => {
+test("Windows shows the number of finished conversations on the taskbar button, and a dot on the tray icon", async t => {
   const { windows: [main], asked, trays: [tray], docks } = await boot(t, "win32", false, { connection: "address", pageVersion: "0.1.0" });
   assert.equal(asked[0].url, server + "/api/notices?after=&wait=80");
   asked[0].answer(3);
   await settle();
   assert.equal(main.overlay, "overlay-3.png");
   assert.match(main.overlayText, /^3 个对话/);
-  assert.equal(tray.image, "tray-3.png");
+  assert.equal(tray.image, "tray-done.png");
   assert.match(tray.tip, /3 个对话/);
   assert.equal(asked[1].url, server + "/api/notices?after=t3&wait=80");
   asked[1].answer(12);

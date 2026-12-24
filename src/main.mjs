@@ -74,9 +74,7 @@ async function reachable(url) {
 }
 
 function start() {
-  app.commandLine.appendSwitch("disable-renderer-backgrounding");
-  app.commandLine.appendSwitch("disable-background-timer-throttling");
-
+  // A hidden window must rest: replies run on another computer and go on without it, and notices.mjs counts them here.
   let isQuitting = false;
   let updater, windows, tray, notices, tunnel = null;
   const setQuitting = () => { isQuitting = true; };
